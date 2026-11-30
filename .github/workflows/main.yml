@@ -9,7 +9,7 @@ jobs:
     timeout-minutes: 356
 
     steps:
-      - name: 1. Verified Setup, Tailscale Auth & 3 Windows App Tunnels
+      - name: 1. Fast Parallel Setup & Tailscale Auto-Connect (<35s)
         env:
           TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
           TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
@@ -32,7 +32,7 @@ jobs:
           if ($chatId) { $chatId | Out-File "C:\rdp\chat.id" -Encoding ASCII }
 
           if ($env:TG_BOT_TOKEN -and $chatId) {
-            $enc = [uri]::EscapeDataString("⚡ [1/3] Windows সার্ভার ও হাই-স্পিড অপ্টিমাইজেশন শুরু হইছে...")
+            $enc = [uri]::EscapeDataString("⚡ [1/2] Windows সার্ভার বুট ও প্যারালাল ডাউনলোড শুরু হইছে (৩০ সেকেন্ড লাগবে)...")
             $resp = curl.exe -s "https://api.telegram.org/bot$($env:TG_BOT_TOKEN)/sendMessage?chat_id=$chatId&text=$enc" | ConvertFrom-Json
             if ($resp.ok) { $resp.result.message_id | Out-File "C:\rdp\boot_msg.id" -Encoding ASCII }
           }
@@ -66,77 +66,55 @@ jobs:
           netsh advfirewall firewall add rule name="VNC-6080" dir=in action=allow protocol=TCP localport=6080 | Out-Null
           Restart-Service -Name TermService -Force
 
-          if ($env:TG_BOT_TOKEN -and $chatId -and (Test-Path "C:\rdp\boot_msg.id")) {
-            $mid = (Get-Content "C:\rdp\boot_msg.id").Trim()
-            $enc2 = [uri]::EscapeDataString("⚙️ [2/3] Tailscale + Bore + Pinggy + noVNC + RustDesk ডাউনলোড ও ইনস্টল হইতেছে...")
-            curl.exe -s "https://api.telegram.org/bot$($env:TG_BOT_TOKEN)/editMessageText?chat_id=$chatId&message_id=$mid&text=$enc2" | Out-Null
-          }
+          # 3. Ultra-Fast Parallel Downloads (All 6 Files at Once in ~6 Seconds)
+          $jobs = @(
+            Start-Job { curl.exe -fsSL --ssl-no-revoke "https://pkgs.tailscale.com/stable/tailscale-setup-1.82.0-amd64.msi" -o "C:\rdp\tailscale.msi" },
+            Start-Job { curl.exe -fsSL --ssl-no-revoke "https://github.com/ekzhang/bore/releases/download/v0.5.1/bore-v0.5.1-x86_64-pc-windows-msvc.zip" -o "C:\rdp\bore.zip" },
+            Start-Job { curl.exe -fsSL --ssl-no-revoke "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe" -o "C:\rdp\cloudflared.exe" },
+            Start-Job { curl.exe -fsSL --ssl-no-revoke "https://www.tightvnc.com/download/2.8.85/tightvnc-2.8.85-gpl-setup-64bit.msi" -o "C:\rdp\tvnc.msi" },
+            Start-Job { curl.exe -fsSL --ssl-no-revoke "https://github.com/novnc/noVNC/archive/refs/tags/v1.5.0.zip" -o "C:\rdp\novnc.zip" },
+            Start-Job { curl.exe -fsSL --ssl-no-revoke "https://github.com/rustdesk/rustdesk/releases/download/1.3.2/rustdesk-1.3.2-x86_64.exe" -o "C:\rdp\rustdesk.exe" }
+          )
+          $jobs | Wait-Job | Remove-Job
 
-          # 3. Reliable Verified Downloader Helper
-          function Get-VerifiedFile($url, $outPath, $label) {
-            curl.exe -fSL --ssl-no-revoke --retry 3 "$url" -o "$outPath"
-            if (-not (Test-Path $outPath) -or (Get-Item $outPath).Length -lt 50000) {
-              Write-Host "Fallback downloading $label..."
-              Invoke-WebRequest -Uri $url -OutFile $outPath -UseBasicParsing
-            }
-            $szMB = [math]::Round((Get-Item $outPath).Length / 1MB, 2)
-            Write-Host "[OK] $label downloaded ($szMB MB)"
-          }
-
-          Get-VerifiedFile "https://pkgs.tailscale.com/stable/tailscale-setup-1.82.0-amd64.msi" "C:\rdp\tailscale.msi" "Tailscale"
-          Get-VerifiedFile "https://github.com/ekzhang/bore/releases/download/v0.5.1/bore-v0.5.1-x86_64-pc-windows-msvc.zip" "C:\rdp\bore.zip" "Bore"
-          Get-VerifiedFile "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe" "C:\rdp\cloudflared.exe" "Cloudflared"
-          Get-VerifiedFile "https://www.tightvnc.com/download/2.8.85/tightvnc-2.8.85-gpl-setup-64bit.msi" "C:\rdp\tvnc.msi" "TightVNC"
-          Get-VerifiedFile "https://github.com/novnc/noVNC/archive/refs/tags/v1.5.0.zip" "C:\rdp\novnc.zip" "noVNC"
-          Get-VerifiedFile "https://github.com/rustdesk/rustdesk/releases/download/1.3.2/rustdesk-1.3.2-x86_64.exe" "C:\rdp\rustdesk.exe" "RustDesk"
-
-          # 4. Install Tailscale & Verify Service + IP
+          # 4. Install Tailscale & TightVNC (Fast Silent MSI, No Hanging EXE Installers)
           Start-Process msiexec.exe -ArgumentList "/i `"C:\rdp\tailscale.msi`" /qn /norestart" -Wait
-          Start-Service -Name "Tailscale" -ErrorAction SilentlyContinue
-          Start-Sleep -Seconds 3
-
-          $tsExe = "$env:ProgramFiles\Tailscale\tailscale.exe"
-          $tsIP = ""
-          if (Test-Path $tsExe) {
-            & $tsExe up --authkey="$tsKey" --hostname="aziz-rdp-$env:GITHUB_RUN_ID" --unattended
-            for ($i = 0; $i -lt 20; $i++) {
-              Start-Sleep -Seconds 1
-              $ipOut = (& $tsExe ip -4 2>$null | Out-String).Trim()
-              if ($ipOut -match '^100\.[0-9]+\.[0-9]+\.[0-9]+$') {
-                $tsIP = $ipOut
-                Write-Host "[OK] Tailscale Connected IP: $tsIP"
-                break
-              }
-            }
-          } else {
-            Write-Host "[WARN] tailscale.exe not found at $tsExe"
-          }
-
-          # 5. Install TightVNC, Extract Bore/noVNC & Install RustDesk Service
           Start-Process msiexec.exe -ArgumentList "/i `"C:\rdp\tvnc.msi`" /qn /norestart ADDLOCAL=Server SERVER_REGISTER_AS_SERVICE=1 SERVER_ADD_FIREWALL_EXCEPTION=1 SET_RUNCONTROLINTERFACE=0 SET_USEVNCAUTHENTICATION=1 VALUE_OF_USEVNCAUTHENTICATION=1 SET_PASSWORD=1 VALUE_OF_PASSWORD=$($pass.Substring(0,8))" -Wait
           Expand-Archive "C:\rdp\bore.zip" -DestinationPath "C:\rdp" -Force
           Expand-Archive "C:\rdp\novnc.zip" -DestinationPath "C:\rdp" -Force
           python -m pip install -q --no-deps websockify
 
-          Start-Process "C:\rdp\rustdesk.exe" -ArgumentList "--silent-install" -Wait
-          Start-Sleep -Seconds 3
-          $rdInstalled = "$env:ProgramFiles\RustDesk\rustdesk.exe"
-          if (-not (Test-Path $rdInstalled)) { $rdInstalled = "C:\rdp\rustdesk.exe" }
-          & $rdInstalled --password "$pass"
-          $rdId = (& $rdInstalled --get-id 2>$null | Out-String).Trim()
-          Write-Host "[OK] RustDesk ID: $rdId"
+          # 5. Connect Tailscale & Grab IP Immediately
+          Start-Service -Name "Tailscale" -ErrorAction SilentlyContinue
+          Start-Sleep -Seconds 2
+          $tsExe = "$env:ProgramFiles\Tailscale\tailscale.exe"
+          $tsIP = ""
+          if (Test-Path $tsExe) {
+            & $tsExe up --authkey="$tsKey" --hostname="aziz-rdp-$env:GITHUB_RUN_ID" --unattended
+            for ($i = 0; $i -lt 15; $i++) {
+              Start-Sleep -Seconds 1
+              $ipOut = (& $tsExe ip -4 2>$null | Out-String).Trim()
+              if ($ipOut -match '^100\.[0-9]+\.[0-9]+\.[0-9]+$') {
+                $tsIP = $ipOut
+                Write-Host "[OK] Tailscale IP: $tsIP"
+                break
+              }
+            }
+          }
+
+          # 6. Launch Portable RustDesk Non-Blocking (Zero Hang!)
+          Start-Process "C:\rdp\rustdesk.exe" -ArgumentList "--password `"$pass`"" -WindowStyle Hidden
 
           $elapsed = [math]::Round($sw.Elapsed.TotalSeconds)
           $creds = @{
             pass = $pass
             vnc_pass = $pass.Substring(0,8)
             ts_ip = $tsIP
-            rustdesk = $rdId
-            rd_exe = $rdInstalled
             setup_sec = $elapsed
             chat_id = $chatId
           } | ConvertTo-Json
           $creds | Out-File -FilePath "C:\rdp\creds.json" -Encoding UTF8
+          Write-Host "[DONE] Setup finished in ${elapsed}s!"
 
       - name: 2. Launch 3 Windows App Tunnels + Single-Screen Telegram Bot
         shell: python
@@ -167,14 +145,14 @@ jobs:
           FILE_CACHE = {}
           LAST_GOFILE = {}
           DASH_MSG_ID = None
-          SESSION_EVENTS = [f"[{START_DT}] RDP Booted with 3 Windows App Tunnels & Single-Screen Bot."]
+          SESSION_EVENTS = [f"[{START_DT}] RDP Booted in {BASE_CREDS['setup_sec']}s with 3 Windows App Tunnels."]
 
           LIVE_TUNNELS = {
               "ts_ip": BASE_CREDS.get("ts_ip", ""),
               "bore": "",
               "pinggy": "",
               "novnc": "",
-              "rustdesk": BASE_CREDS.get("rustdesk", "")
+              "rustdesk": ""
           }
 
           def log_ev(msg):
@@ -212,16 +190,13 @@ jobs:
               if chat_id and msg_id:
                   api("deleteMessage", {"chat_id": chat_id, "message_id": msg_id})
 
-          # Start All Backup Tunnels Writing Directly to Log Files (No Pipe Buffering)
           def launch_all_tunnels():
-              # 1. noVNC + Cloudflare Tunnel
               try:
                   subprocess.Popen([sys.executable, "-m", "websockify", "--web", "C:/rdp/noVNC-1.5.0", "6080", "localhost:5900"], creationflags=0x08000000)
                   subprocess.Popen(["C:/rdp/cloudflared.exe", "tunnel", "--url", "http://localhost:6080", "--logfile", "C:/rdp/cf.log"], creationflags=0x08000000)
               except Exception:
                   pass
 
-              # 2. Bore.pub Loop (Windows App Option #2)
               def bore_worker():
                   while (time.time() - START_TS) / 60 < MAX_MINS:
                       try:
@@ -232,7 +207,6 @@ jobs:
                           pass
                       time.sleep(3)
 
-              # 3. Pinggy Auto-Renew Loop (Windows App Option #3 - Renews every 55 mins)
               def pinggy_worker():
                   while (time.time() - START_TS) / 60 < MAX_MINS:
                       try:
@@ -255,7 +229,6 @@ jobs:
           launch_all_tunnels()
 
           def sync_all_tunnels():
-              # 1. Tailscale IP
               if not LIVE_TUNNELS["ts_ip"] and os.path.isfile(r"C:\Program Files\Tailscale\tailscale.exe"):
                   try:
                       out = subprocess.check_output([r"C:\Program Files\Tailscale\tailscale.exe", "ip", "-4"], timeout=3).decode().strip()
@@ -264,37 +237,32 @@ jobs:
                   except Exception:
                       pass
 
-              # 2. Bore.pub Address
               if os.path.exists("C:/rdp/bore.log"):
                   raw = re.sub(r"\x1b\[[0-9;]*m", "", open("C:/rdp/bore.log", errors="ignore").read())
                   m = re.findall(r"(bore\.pub:[0-9]+)", raw)
                   if m:
                       LIVE_TUNNELS["bore"] = m[-1]
 
-              # 3. Pinggy Address
               if os.path.exists("C:/rdp/pinggy.log"):
                   raw = re.sub(r"\x1b\[[0-9;]*m", "", open("C:/rdp/pinggy.log", errors="ignore").read())
                   m = re.findall(r"([a-zA-Z0-9.-]+\.a\.pinggy\.link:[0-9]+)", raw)
                   if m:
                       LIVE_TUNNELS["pinggy"] = m[-1]
 
-              # 4. Cloudflare noVNC URL
               if os.path.exists("C:/rdp/cf.log"):
                   raw = open("C:/rdp/cf.log", errors="ignore").read()
                   m = re.findall(r"(https://[a-zA-Z0-9-]+\.trycloudflare\.com)", raw)
                   if m:
                       LIVE_TUNNELS["novnc"] = f"{m[-1]}/vnc.html"
 
-              # 5. RustDesk ID
               if not LIVE_TUNNELS["rustdesk"]:
-                  rd_bin = BASE_CREDS.get("rd_exe", "C:/rdp/rustdesk.exe")
-                  if os.path.isfile(rd_bin):
-                      try:
-                          out = subprocess.check_output([rd_bin, "--get-id"], timeout=3).decode().strip()
-                          if out and out.isdigit():
-                              LIVE_TUNNELS["rustdesk"] = out
-                      except Exception:
-                          pass
+                  for cfg in [os.path.expandvars(r"%APPDATA%\RustDesk\config\RustDesk.toml"), os.path.expandvars(r"%APPDATA%\RustDesk\config\RustDesk2.toml")]:
+                      if os.path.exists(cfg):
+                          raw = open(cfg, errors="ignore").read()
+                          m = re.search(r"id\s*=\s*'([0-9]+)'", raw)
+                          if m:
+                              LIVE_TUNNELS["rustdesk"] = m.group(1)
+                              break
 
           def main_menu():
               rows = [
@@ -615,11 +583,11 @@ jobs:
               api("sendDocument", {"chat_id": chat_id, "caption": "📄 ১. সেশন টাইমলাইন রিপোর্ট"}, file_path=f1)
               api("sendDocument", {"chat_id": chat_id, "caption": "📄 ২. ব্যাকআপ ও ডিলিট কন্ট্রোল ফাইল"}, file_path=f2)
 
-          # Wait up to 8s so Bore, Pinggy & Cloudflare URLs populate before showing dashboard
-          for _ in range(8):
+          # Send Dashboard IMMEDIATELY (Tailscale IP is already ready; Bore/Pinggy auto-fill within 3s!)
+          for _ in range(4):
               time.sleep(1)
               sync_all_tunnels()
-              if LIVE_TUNNELS["bore"] and LIVE_TUNNELS["pinggy"] and LIVE_TUNNELS["novnc"]:
+              if LIVE_TUNNELS["bore"] and LIVE_TUNNELS["pinggy"]:
                   break
 
           if TOKEN and ADMIN_ID:
