@@ -1,1 +1,1250 @@
+name: Pro 6-Link Windows RDP + Root FileBrowser + 3-Way Speed Monitor
 
+on:
+  workflow_dispatch:
+
+jobs:
+  pro-rdp:
+    runs-on: windows-latest
+    timeout-minutes: 356
+
+    steps:
+      - name: 1. Fast Setup, User 'root' (Aziz@2006), No-Pass VNC & FileBrowser (<35s)
+        env:
+          TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
+          TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
+        run: |
+          $sw = [System.Diagnostics.Stopwatch]::StartNew()
+          New-Item -ItemType Directory -Path "C:\rdp" -Force | Out-Null
+
+          $rawKey = "Tskey-auth-krbpZYGTXT11CNTRL-HkQtbjERC9ToKketqDmr9TDUArggGNye"
+          $tsKey = $rawKey -replace '^Tskey-', 'tskey-'
+          $fixedPass = "Aziz@2006"
+
+          $chatId = "$env:TG_CHAT_ID".Trim()
+          if (-not $chatId -and $env:TG_BOT_TOKEN) {
+            try {
+              $upd = Invoke-RestMethod -Uri "https://api.telegram.org/bot$($env:TG_BOT_TOKEN)/getUpdates" -TimeoutSec 8
+              $chatId = ($upd.result | ForEach-Object { if ($_.message.chat.id) { $_.message.chat.id } } | Select-Object -Last 1)
+            } catch {}
+          }
+          if ($chatId) { $chatId | Out-File "C:\rdp\chat.id" -Encoding ASCII }
+
+          if ($env:TG_BOT_TOKEN -and $chatId) {
+            $enc = [uri]::EscapeDataString("💵⚡ [1/2] Windows সার্ভার বুট, 'root' ইউজার ও Root File Manager সেটআপ চলতাছে...")
+            $resp = curl.exe -s --max-time 8 "https://api.telegram.org/bot$($env:TG_BOT_TOKEN)/sendMessage?chat_id=$chatId&text=$enc" | ConvertFrom-Json
+            if ($resp.ok) { $resp.result.message_id | Out-File "C:\rdp\boot_msg.id" -Encoding ASCII }
+          }
+
+          # 1. Performance, 2G Crisp Display & Security Hardening
+          Set-MpPreference -DisableRealtimeMonitoring $true -ErrorAction SilentlyContinue
+          powercfg /setactive 8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c
+          netsh int tcp set global autotuninglevel=normal | Out-Null
+          netsh int tcp set global rss=enabled | Out-Null
+          Set-ItemProperty -Path "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\VisualEffects" -Name "VisualFXSetting" -Value 2 -Force -ErrorAction SilentlyContinue
+          Set-ItemProperty -Path "HKCU:\Control Panel\Desktop" -Name "FontSmoothing" -Value "2" -Force -ErrorAction SilentlyContinue
+
+          $rdpReg = "HKLM:\SOFTWARE\Policies\Microsoft\Windows NT\Terminal Services"
+          New-Item -Path $rdpReg -Force | Out-Null
+          Set-ItemProperty -Path $rdpReg -Name "MaxCompressionLevel" -Value 2 -Type DWord -Force
+          Set-ItemProperty -Path $rdpReg -Name "fEnableVirtualizedGraphics" -Value 1 -Type DWord -Force
+          Set-ItemProperty -Path $rdpReg -Name "AVC444ModePreferred" -Value 1 -Type DWord -Force
+
+          # 2. Create Admin User 'root' with Fixed Password 'Aziz@2006'
+          $secPass = ConvertTo-SecureString $fixedPass -AsPlainText -Force
+          New-LocalUser -Name "root" -Password $secPass -AccountNeverExpires | Out-Null
+          Add-LocalGroupMember -Group "Administrators" -Member "root"
+          Add-LocalGroupMember -Group "Remote Desktop Users" -Member "root"
+
+          # Link D:\ inside C:\D_Drive so Root FileBrowser accesses both C:\ & D:\ seamlessly
+          if (Test-Path "D:\") {
+            cmd /c "mklink /J C:\D_Drive D:\" | Out-Null
+          }
+
+          Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server' -Name "fDenyTSConnections" -Value 0 -Force
+          Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp' -Name "UserAuthentication" -Value 1 -Force
+          Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp' -Name "SecurityLayer" -Value 2 -Force
+          netsh advfirewall firewall add rule name="RDP-3389" dir=in action=allow protocol=TCP localport=3389 | Out-Null
+          netsh advfirewall firewall add rule name="Web-8080" dir=in action=allow protocol=TCP localport=8080 | Out-Null
+          netsh advfirewall firewall add rule name="FB-8081" dir=in action=allow protocol=TCP localport=8081 | Out-Null
+          Restart-Service -Name TermService -Force
+
+          # 3. Clean Separate Parallel Downloads (Including FileBrowser for Root Web Access)
+          Start-Job -ScriptBlock { curl.exe -fsSL --ssl-no-revoke --max-time 25 "https://pkgs.tailscale.com/stable/tailscale-setup-1.82.0-amd64.msi" -o "C:\rdp\tailscale.msi" } | Out-Null
+          Start-Job -ScriptBlock { curl.exe -fsSL --ssl-no-revoke --max-time 25 "https://github.com/ekzhang/bore/releases/download/v0.5.1/bore-v0.5.1-x86_64-pc-windows-msvc.zip" -o "C:\rdp\bore.zip" } | Out-Null
+          Start-Job -ScriptBlock { curl.exe -fsSL --ssl-no-revoke --max-time 25 "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe" -o "C:\rdp\cloudflared.exe" } | Out-Null
+          Start-Job -ScriptBlock { curl.exe -fsSL --ssl-no-revoke --max-time 25 -A "Mozilla/5.0" "https://www.tightvnc.com/download/2.8.85/tightvnc-2.8.85-gpl-setup-64bit.msi" -o "C:\rdp\tvnc.msi" } | Out-Null
+          Start-Job -ScriptBlock { curl.exe -fsSL --ssl-no-revoke --max-time 25 "https://github.com/novnc/noVNC/archive/refs/tags/v1.5.0.zip" -o "C:\rdp\novnc.zip" } | Out-Null
+          Start-Job -ScriptBlock { curl.exe -fsSL --ssl-no-revoke --max-time 25 "https://github.com/rustdesk/rustdesk/releases/download/1.3.2/rustdesk-1.3.2-x86_64.exe" -o "C:\rdp\rustdesk.exe" } | Out-Null
+          Start-Job -ScriptBlock { curl.exe -fsSL --ssl-no-revoke --max-time 25 "https://github.com/filebrowser/filebrowser/releases/latest/download/windows-amd64-filebrowser.zip" -o "C:\rdp\filebrowser.zip" } | Out-Null
+
+          Get-Job | Wait-Job -Timeout 28 | Remove-Job -Force
+
+          # 4. Install Tailscale, TightVNC (Zero-Pass + Loopback), Bore, noVNC & FileBrowser
+          if ((Test-Path "C:\rdp\tailscale.msi") -and ((Get-Item "C:\rdp\tailscale.msi").Length -gt 1000000)) {
+            Start-Process msiexec.exe -ArgumentList "/i `"C:\rdp\tailscale.msi`" /qn /norestart" -Wait
+          }
+          if ((Test-Path "C:\rdp\tvnc.msi") -and ((Get-Item "C:\rdp\tvnc.msi").Length -gt 500000)) {
+            Start-Process msiexec.exe -ArgumentList "/i `"C:\rdp\tvnc.msi`" /qn /norestart ADDLOCAL=Server SERVER_REGISTER_AS_SERVICE=1 SERVER_ADD_FIREWALL_EXCEPTION=1 SET_RUNCONTROLINTERFACE=0 SET_USEVNCAUTHENTICATION=1 VALUE_OF_USEVNCAUTHENTICATION=0 SET_ALLOWLOOPBACK=1 VALUE_OF_ALLOWLOOPBACK=1" -Wait
+            $tvncReg = "HKLM:\SOFTWARE\TightVNC\Server"
+            New-Item -Path $tvncReg -Force | Out-Null
+            Set-ItemProperty -Path $tvncReg -Name "AllowLoopback" -Value 1 -Type DWord -Force
+            Set-ItemProperty -Path $tvncReg -Name "LoopbackOnly" -Value 0 -Type DWord -Force
+            Set-ItemProperty -Path $tvncReg -Name "UseVncAuthentication" -Value 0 -Type DWord -Force
+            Set-ItemProperty -Path $tvncReg -Name "AcceptRfbConnections" -Value 1 -Type DWord -Force
+            Restart-Service -Name "tvnserver" -Force -ErrorAction SilentlyContinue
+          }
+          if ((Test-Path "C:\rdp\bore.zip") -and ((Get-Item "C:\rdp\bore.zip").Length -gt 100000)) {
+            Expand-Archive "C:\rdp\bore.zip" -DestinationPath "C:\rdp" -Force
+          }
+          if ((Test-Path "C:\rdp\novnc.zip") -and ((Get-Item "C:\rdp\novnc.zip").Length -gt 100000)) {
+            Expand-Archive "C:\rdp\novnc.zip" -DestinationPath "C:\rdp" -Force
+          }
+          if ((Test-Path "C:\rdp\filebrowser.zip") -and ((Get-Item "C:\rdp\filebrowser.zip").Length -gt 1000000)) {
+            Expand-Archive "C:\rdp\filebrowser.zip" -DestinationPath "C:\rdp" -Force
+          }
+          python -m pip install -q --no-deps websockify 2>$null
+
+          # 5. Connect Tailscale & Grab IP
+          Start-Service -Name "Tailscale" -ErrorAction SilentlyContinue
+          Start-Sleep -Seconds 2
+          $tsExe = "$env:ProgramFiles\Tailscale\tailscale.exe"
+          $tsIP = ""
+          if (Test-Path $tsExe) {
+            & $tsExe up --authkey="$tsKey" --hostname="aziz-rdp-$env:GITHUB_RUN_ID" --unattended 2>$null
+            for ($i = 0; $i -lt 12; $i++) {
+              Start-Sleep -Seconds 1
+              $ipOut = (& $tsExe ip -4 2>$null | Out-String).Trim()
+              if ($ipOut -match '^100\.[0-9]+\.[0-9]+\.[0-9]+$') {
+                $tsIP = $ipOut
+                break
+              }
+            }
+          }
+
+          # 6. Install & Start RustDesk Service Detached with Fixed Password 'Aziz@2006'
+          if ((Test-Path "C:\rdp\rustdesk.exe") -and ((Get-Item "C:\rdp\rustdesk.exe").Length -gt 1000000)) {
+            Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = "C:\rdp\rustdesk.exe --install-service" } | Out-Null
+            Start-Sleep -Seconds 3
+            Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = "C:\rdp\rustdesk.exe --password $fixedPass" } | Out-Null
+          }
+
+          $elapsed = [math]::Round($sw.Elapsed.TotalSeconds)
+          $creds = @{
+            user = "root"
+            pass = $fixedPass
+            ts_ip = $tsIP
+            setup_sec = $elapsed
+            chat_id = $chatId
+          } | ConvertTo-Json
+          $creds | Out-File -FilePath "C:\rdp\creds.json" -Encoding UTF8
+
+      - name: 2. Launch 6-Link Control Center, Root FileBrowser & 3-Way Speed Monitor
+        shell: python
+        env:
+          TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
+          TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
+        run: |
+          import os, sys, json, time, re, shutil, ctypes, socket, select, http.client, subprocess, threading, urllib.request, urllib.parse
+          from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
+          from datetime import datetime, timezone, timedelta
+
+          try:
+              ctypes.windll.kernel32.SetPriorityClass(ctypes.windll.kernel32.GetCurrentProcess(), 0x00000080)
+          except Exception:
+              pass
+
+          with open("C:/rdp/creds.json", encoding="utf-8-sig") as f:
+              BASE_CREDS = json.load(f)
+
+          TOKEN = os.environ.get("TG_BOT_TOKEN", "").strip()
+          ADMIN_ID = str(os.environ.get("TG_CHAT_ID", "") or BASE_CREDS.get("chat_id", "")).strip()
+          BD_TZ = timezone(timedelta(hours=6))
+          START_TS = time.time()
+          START_DT = datetime.now(BD_TZ).strftime("%Y-%m-%d %I:%M:%S %p")
+          MAX_MINS = 355
+          BACKUP_MIN = 295
+          ALARM_MIN = 325
+          BACKUP_DONE = False
+          LAST_ALARM_MIN = -10
+          FILE_CACHE = {}
+          LAST_GOFILE = {}
+          DASH_MSG_ID = None
+          SUMMARY_WRITTEN = False
+          SESSION_EVENTS = [f"[{START_DT} BST] RDP Booted (root / Aziz@2006) in {BASE_CREDS['setup_sec']}s."]
+
+          LIVE_TUNNELS = {
+              "ts_ip": BASE_CREDS.get("ts_ip", ""),
+              "bore_rdp": "",
+              "pinggy_rdp": "",
+              "cf_panel": "",
+              "fb_cf": "",
+              "fb_bore": "",
+              "rustdesk": ""
+          }
+
+          BACKUP_STATE = {
+              "active": False,
+              "cancel": False,
+              "phase": "Idle",
+              "current_file": "None",
+              "index": 0,
+              "total": 0,
+              "sent_mb": 0.0,
+              "total_mb": 0.0,
+              "speed_mbps": 0.0,
+              "percent": 0,
+              "link": "",
+              "reason": ""
+          }
+
+          def save_backup_state():
+              try:
+                  with open("C:/rdp/backup_state.json", "w", encoding="utf-8") as bf:
+                      json.dump(BACKUP_STATE, bf)
+              except Exception:
+                  pass
+
+          save_backup_state()
+
+          # Dynamic Date, Time & Dec 7, 2026 Deadline Warning Helper (Used in All 3 Places)
+          def get_deadline_banner():
+              now_bd = datetime.now(BD_TZ)
+              target = datetime(2026, 12, 7, 23, 59, 59, tzinfo=BD_TZ)
+              diff = target - now_bd
+              days_left = max(0, diff.days)
+              hours_left = max(0, diff.seconds // 3600)
+              dt_str = now_bd.strftime("%d %b %Y | %I:%M %p (BD)")
+              return (
+                  f"📅 *তারিখ ও সময়:* `{dt_str}`\n"
+                  f"🚨 *ডেডলাইন অ্যালার্ট:* ৭ ডিসেম্বর ২০২৬-এর আর মাত্র *{days_left} দিন {hours_left} ঘণ্টা* বাকি! 💵💸\n"
+                  f"💰 *মিশন টার্গেট:* ১,০০,০০০+ টাকা তুলতেই হইবো — বিসমিল্লাহ বইলা ফুল স্পিডে কাজ চালাও! 🚀🔥🏆"
+              )
+
+          # Write Standalone Detached Backup Worker + PC Desktop Live Monitor Window
+          DETACHED_WORKER = r'''
+          import os, sys, json, time, shutil, subprocess, threading, urllib.request, http.client
+          from datetime import datetime
+
+          STATE_FILE = "C:/rdp/backup_state.json"
+
+          def read_state():
+              try:
+                  with open(STATE_FILE, encoding="utf-8") as f:
+                      return json.load(f)
+              except Exception:
+                  return {}
+
+          def write_state(st):
+              try:
+                  with open(STATE_FILE, "w", encoding="utf-8") as f:
+                      json.dump(st, f)
+              except Exception:
+                  pass
+
+          def launch_pc_gui():
+              try:
+                  import tkinter as tk
+                  from tkinter import ttk
+                  root = tk.Tk()
+                  root.title("Aziz Cloud Backup & Live Speed Monitor")
+                  root.geometry("470x250")
+                  root.attributes("-topmost", True)
+                  root.configure(bg="#0f172a")
+
+                  lbl_title = tk.Label(root, text="💵 LIVE CLOUD BACKUP & SPEED MONITOR 🚀", fg="#38bdf8", bg="#0f172a", font=("Segoe UI", 11, "bold"))
+                  lbl_title.pack(pady=(12, 4))
+
+                  lbl_file = tk.Label(root, text="Preparing files...", fg="#f8fafc", bg="#0f172a", font=("Segoe UI", 9))
+                  lbl_file.pack(pady=2)
+
+                  pb = ttk.Progressbar(root, orient="horizontal", length=410, mode="determinate")
+                  pb.pack(pady=8)
+
+                  lbl_speed = tk.Label(root, text="Speed: 0.0 MB/s | 0 / 0 MB (0%)", fg="#4ade80", bg="#0f172a", font=("Segoe UI", 10, "bold"))
+                  lbl_speed.pack(pady=4)
+
+                  def on_cancel():
+                      st = read_state()
+                      st["cancel"] = True
+                      st["phase"] = "Cancelling..."
+                      write_state(st)
+
+                  btn = tk.Button(root, text="❌ Cancel Upload", command=on_cancel, bg="#ef4444", fg="white", font=("Segoe UI", 9, "bold"), relief="flat", padx=12, pady=4)
+                  btn.pack(pady=8)
+
+                  def tick():
+                      st = read_state()
+                      lbl_file.config(text=f"[{st.get('index',0)}/{st.get('total',0)}] {st.get('phase','')} : {st.get('current_file','')[:42]}")
+                      pb["value"] = st.get("percent", 0)
+                      lbl_speed.config(text=f"Speed: {st.get('speed_mbps',0):.2f} MB/s | {st.get('sent_mb',0):.1f}/{st.get('total_mb',0):.1f} MB ({st.get('percent',0)}%)")
+                      if not st.get("active", False):
+                          root.after(2500, root.destroy)
+                      else:
+                          root.after(600, tick)
+
+                  root.after(400, tick)
+                  root.mainloop()
+              except Exception:
+                  pass
+
+          def run_worker(reason):
+              st = read_state()
+              st.update({"active": True, "cancel": False, "phase": "Scanning Files", "current_file": "Scanning Downloads & D:\\", "index": 0, "total": 0, "sent_mb": 0.0, "total_mb": 0.0, "speed_mbps": 0.0, "percent": 0, "link": "", "reason": reason})
+              write_state(st)
+              threading.Thread(target=launch_pc_gui, daemon=True).start()
+
+              stage = "C:/rdp/stage"
+              if os.path.exists(stage):
+                  shutil.rmtree(stage, ignore_errors=True)
+              os.makedirs(stage, exist_ok=True)
+
+              items = []
+              for u in os.listdir("C:/Users"):
+                  dl = os.path.join("C:/Users", u, "Downloads")
+                  if os.path.isdir(dl):
+                      for it in os.listdir(dl):
+                          items.append(os.path.join(dl, it))
+
+              excl = {"_actions", "_temp", "_tool", "hostedtoolcache", "System Volume Information", "$RECYCLE.BIN"}
+              if os.path.exists("D:/"):
+                  for it in os.listdir("D:/"):
+                      if it not in excl:
+                          s = os.path.join("D:/", it)
+                          if it == "a" and os.path.isdir(s):
+                              for sub in os.listdir(s):
+                                  if sub not in excl:
+                                      items.append(os.path.join(s, sub))
+                          else:
+                              items.append(s)
+
+              if not items:
+                  st.update({"active": False, "phase": "Empty (No files to backup)"})
+                  write_state(st)
+                  return
+
+              st["total"] = len(items)
+              for idx, src in enumerate(items, 1):
+                  st = read_state()
+                  if st.get("cancel"):
+                      st.update({"active": False, "phase": "Cancelled by User"})
+                      write_state(st)
+                      return
+                  name = os.path.basename(src)
+                  st.update({"phase": "Packing Stage", "current_file": name, "index": idx, "percent": int((idx / len(items)) * 25)})
+                  write_state(st)
+                  dst = os.path.join(stage, name)
+                  if os.path.isdir(src):
+                      shutil.copytree(src, dst, dirs_exist_ok=True)
+                  else:
+                      shutil.copy2(src, dst)
+
+              ts = datetime.now().strftime("%Y%m%d_%H%M")
+              zip_path = f"C:/rdp/Backup_{ts}.7z"
+              st.update({"phase": "Creating 7z Archive", "current_file": os.path.basename(zip_path), "percent": 30})
+              write_state(st)
+              subprocess.run(["C:/Program Files/7-Zip/7z.exe", "a", "-t7z", "-mx=0", "-pAziz@2006", "-mhe=on", zip_path, f"{stage}/*"], check=False)
+
+              if not os.path.exists(zip_path):
+                  st.update({"active": False, "phase": "Archive Failed"})
+                  write_state(st)
+                  return
+
+              total_bytes = os.path.getsize(zip_path)
+              total_mb = round(total_bytes / (1024 * 1024), 2)
+              st.update({"phase": "Uploading to GoFile", "current_file": os.path.basename(zip_path), "total_mb": total_mb, "percent": 35})
+              write_state(st)
+
+              try:
+                  srv_res = json.loads(urllib.request.urlopen("https://api.gofile.io/servers", timeout=15).read().decode())
+                  srv = srv_res["data"]["servers"][0]["name"]
+
+                  boundary = "----AzizGoFileStream2026"
+                  fname = os.path.basename(zip_path)
+                  head = f"--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{fname}\"\r\nContent-Type: application/octet-stream\r\n\r\n".encode()
+                  tail = f"\r\n--{boundary}--\r\n".encode()
+                  content_len = len(head) + total_bytes + len(tail)
+
+                  conn = http.client.HTTPSConnection(f"{srv}.gofile.io", timeout=60)
+                  conn.putrequest("POST", "/contents/uploadfile")
+                  conn.putheader("Content-Type", f"multipart/form-data; boundary={boundary}")
+                  conn.putheader("Content-Length", str(content_len))
+                  conn.endheaders()
+                  conn.send(head)
+
+                  sent = 0
+                  t0 = time.time()
+                  with open(zip_path, "rb") as f:
+                      while True:
+                          st = read_state()
+                          if st.get("cancel"):
+                              conn.close()
+                              st.update({"active": False, "phase": "Upload Cancelled"})
+                              write_state(st)
+                              return
+                          chunk = f.read(512 * 1024)
+                          if not chunk:
+                              break
+                          conn.send(chunk)
+                          sent += len(chunk)
+                          dt = max(0.1, time.time() - t0)
+                          spd = round((sent / (1024 * 1024)) / dt, 2)
+                          pct = min(99, 35 + int((sent / max(1, total_bytes)) * 64))
+                          st.update({"sent_mb": round(sent / (1024 * 1024), 2), "speed_mbps": spd, "percent": pct})
+                          write_state(st)
+
+                  conn.send(tail)
+                  resp = conn.getresponse()
+                  raw = resp.read().decode(errors="ignore")
+                  j = json.loads(raw)
+                  d = j.get("data", {})
+                  link = d.get("downloadPage", "")
+                  fid = d.get("id") or d.get("fileId") or d.get("parentFolder", "")
+                  tok = d.get("guestToken", "")
+                  st.update({"active": False, "phase": "Completed", "percent": 100, "link": link, "id": fid, "token": tok})
+                  write_state(st)
+              except Exception as e:
+                  st.update({"active": False, "phase": f"Error: {e}"})
+                  write_state(st)
+
+          if __name__ == "__main__":
+              run_worker(sys.argv[1] if len(sys.argv) > 1 else "Cloud Backup")
+          '''
+          lines_w = [l[10:] if l.startswith("          ") else l for l in DETACHED_WORKER.splitlines()]
+          with open("C:/rdp/backup_worker.py", "w", encoding="utf-8") as wf:
+              wf.write("\n".join(lines_w))
+
+          def log_ev(msg):
+              t = datetime.now(BD_TZ).strftime("%I:%M:%S %p")
+              SESSION_EVENTS.append(f"[{t}] {msg}")
+
+          def api(method, data=None, file_path=None, field="document"):
+              if not TOKEN:
+                  return {"ok": False}
+              url = f"https://api.telegram.org/bot{TOKEN}/{method}"
+              try:
+                  if file_path and os.path.exists(file_path):
+                      boundary = "----WebKitFormBoundaryAzizRDP2026"
+                      body = bytearray()
+                      for k, v in (data or {}).items():
+                          body.extend(f'--{boundary}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode())
+                      fname = os.path.basename(file_path)
+                      body.extend(f'--{boundary}\r\nContent-Disposition: form-data; name="{field}"; filename="{fname}"\r\nContent-Type: application/octet-stream\r\n\r\n'.encode())
+                      with open(file_path, "rb") as f:
+                          body.extend(f.read())
+                      body.extend(f"\r\n--{boundary}--\r\n".encode())
+                      req = urllib.request.Request(url, data=bytes(body))
+                      req.add_header("Content-Type", f"multipart/form-data; boundary={boundary}")
+                      with urllib.request.urlopen(req, timeout=120) as r:
+                          return json.loads(r.read().decode())
+                  else:
+                      encoded = urllib.parse.urlencode(data or {}).encode()
+                      req = urllib.request.Request(url, data=encoded)
+                      with urllib.request.urlopen(req, timeout=30) as r:
+                          return json.loads(r.read().decode())
+              except Exception as e:
+                  return {"ok": False, "error": str(e)}
+
+          def del_msg(chat_id, msg_id):
+              if chat_id and msg_id:
+                  api("deleteMessage", {"chat_id": chat_id, "message_id": msg_id})
+
+          # Unified Web Control Panel (Port 8080) + Reverse Proxy to noVNC (Port 6080)
+          WEB_HTML = """<!DOCTYPE html>
+          <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+          <title>Aziz $100K Mission RDP & Root File Manager</title>
+          <style>
+            body{font-family:system-ui,sans-serif;background:#090d16;color:#f1f5f9;margin:0;padding:14px}
+            .warn{background:linear-gradient(135deg,#7c2d12,#991b1b);border:1px solid #f59e0b;border-radius:12px;padding:14px;margin-bottom:14px;font-size:14px;line-height:1.5}
+            .card{background:#1e293b;border-radius:12px;padding:15px;margin-bottom:14px;border:1px solid #334155}
+            h2{margin:0 0 10px;color:#38bdf8;font-size:17px}
+            .row{display:flex;justify-content:space-between;align-items:center;padding:6px 0;border-bottom:1px solid #334155;font-size:13px;gap:8px}
+            code{background:#0f172a;padding:3px 7px;border-radius:6px;color:#4ade80;user-select:all;word-break:break-all}
+            a.lnk{color:#38bdf8;font-weight:700;word-break:break-all}
+            .btn{display:inline-block;padding:10px 14px;border-radius:8px;text-decoration:none;font-weight:700;font-size:13px;border:none;cursor:pointer;margin:4px 4px 0 0}
+            .btn-go{background:#10b981;color:#fff} .btn-fb{background:#f59e0b;color:#000} .btn-up{background:#3b82f6;color:#fff} .btn-no{background:#ef4444;color:#fff}
+            .bar-bg{background:#0f172a;height:18px;border-radius:9px;overflow:hidden;margin:10px 0}
+            .bar-fg{background:linear-gradient(90deg,#38bdf8,#4ade80);height:100%;width:0%;transition:width .4s}
+          </style></head><body>
+          <div class="warn" id="deadline_box">⏳ Loading Deadline Countdown...</div>
+          <div class="card">
+            <h2>🚀 1-Click No-Pass Desktop & Root File Manager</h2>
+            <a class="btn btn-go" href="/vnc.html?autoconnect=true&resize=scale">🖥 Open Desktop (1-Click, No Password)</a>
+            <a class="btn btn-fb" id="fb_btn1" href="#" target="_blank">📂 Open Root FileBrowser (Cloudflare)</a>
+            <a class="btn btn-fb" id="fb_btn2" href="#" target="_blank">💾 Backup Root FileBrowser (Bore)</a>
+            <div class="row"><span>Root FileBrowser (Primary):</span><a class="lnk" id="fb1_txt" href="#" target="_blank">Connecting...</a></div>
+            <div class="row"><span>Root FileBrowser (Backup):</span><a class="lnk" id="fb2_txt" href="#" target="_blank">Connecting...</a></div>
+            <div class="row"><span>1. Tailscale IP (6h):</span><code id="ts">...</code></div>
+            <div class="row"><span>2. Bore TCP (6h):</span><code id="bore">...</code></div>
+            <div class="row"><span>3. Pinggy TCP:</span><code id="pinggy">...</code></div>
+            <div class="row"><span>4. RustDesk ID:</span><code id="rd">...</code></div>
+            <div class="row"><span>User / Fixed Pass:</span><code>root / Aziz@2006</code></div>
+          </div>
+          <div class="card">
+            <h2>💵 Live Cloud Backup & Upload Speed Monitor</h2>
+            <div class="row"><span>Status:</span><b id="b_phase" style="color:#fbbf24">Idle</b></div>
+            <div class="row"><span>Current File:</span><code id="b_file">None</code></div>
+            <div class="bar-bg"><div class="bar-fg" id="b_bar"></div></div>
+            <div class="row"><span>Upload Speed:</span><b id="b_spd" style="color:#4ade80">0.00 MB/s</b></div>
+            <div class="row"><span>Transferred:</span><span id="b_mb">0 / 0 MB (0%)</span></div>
+            <div id="b_link_box" style="margin-top:8px;font-size:14px"></div>
+            <button class="btn btn-up" onclick="fetch('/api/backup/start')">📦 Start Cloud Backup</button>
+            <button class="btn btn-no" onclick="fetch('/api/backup/cancel')">❌ Cancel Upload</button>
+          </div>
+          <script>
+          async function poll(){
+            try{
+              let r = await fetch('/api/status'); let d = await r.json();
+              document.getElementById('deadline_box').innerHTML = d.deadline_html;
+              document.getElementById('ts').innerText = d.tunnels.ts_ip || 'Connecting...';
+              document.getElementById('bore').innerText = d.tunnels.bore_rdp || 'Connecting...';
+              document.getElementById('pinggy').innerText = d.tunnels.pinggy_rdp || 'Connecting...';
+              document.getElementById('rd').innerText = d.tunnels.rustdesk || 'Starting...';
+              let fb1 = d.tunnels.fb_cf || '';
+              let fb2 = d.tunnels.fb_bore ? ('http://' + d.tunnels.fb_bore) : '';
+              if(fb1){ document.getElementById('fb1_txt').innerText = fb1; document.getElementById('fb1_txt').href = fb1; document.getElementById('fb_btn1').href = fb1; }
+              if(fb2){ document.getElementById('fb2_txt').innerText = fb2; document.getElementById('fb2_txt').href = fb2; document.getElementById('fb_btn2').href = fb2; }
+              let b = d.backup;
+              document.getElementById('b_phase').innerText = b.phase + ' (' + b.index + '/' + b.total + ')';
+              document.getElementById('b_file').innerText = b.current_file;
+              document.getElementById('b_bar').style.width = b.percent + '%';
+              document.getElementById('b_spd').innerText = b.speed_mbps + ' MB/s';
+              document.getElementById('b_mb').innerText = b.sent_mb + ' / ' + b.total_mb + ' MB (' + b.percent + '%)';
+              if(b.link) document.getElementById('b_link_box').innerHTML = '🔗 <b>GoFile Link:</b> <a class="lnk" href="'+b.link+'" target="_blank">'+b.link+'</a>';
+            }catch(e){}
+          }
+          setInterval(poll, 1200); poll();
+          </script></body></html>"""
+
+          class UnifiedHandler(BaseHTTPRequestHandler):
+              def log_message(self, *args):
+                  pass
+
+              def do_GET(self):
+                  if self.path == "/" or self.path.startswith("/panel"):
+                      self.send_response(200)
+                      self.send_header("Content-Type", "text/html; charset=utf-8")
+                      self.end_headers()
+                      self.wfile.write(WEB_HTML.encode("utf-8"))
+                      return
+                  if self.path == "/api/status":
+                      try:
+                          st = json.load(open("C:/rdp/backup_state.json", encoding="utf-8"))
+                      except Exception:
+                          st = BACKUP_STATE
+                      dl_html = get_deadline_banner().replace("*", "").replace("`", "").replace("\n", "<br>")
+                      payload = json.dumps({"tunnels": LIVE_TUNNELS, "backup": st, "deadline_html": dl_html}).encode()
+                      self.send_response(200)
+                      self.send_header("Content-Type", "application/json")
+                      self.end_headers()
+                      self.wfile.write(payload)
+                      return
+                  if self.path == "/api/backup/start":
+                      start_detached_backup("Web Panel Manual Backup")
+                      self.send_response(200); self.end_headers(); self.wfile.write(b"OK")
+                      return
+                  if self.path == "/api/backup/cancel":
+                      cancel_backup()
+                      self.send_response(200); self.end_headers(); self.wfile.write(b"CANCELLED")
+                      return
+
+                  if self.headers.get("Upgrade", "").lower() == "websocket":
+                      try:
+                          backend = socket.create_connection(("127.0.0.1", 6080), timeout=10)
+                          req_lines = [f"{self.command} {self.path} HTTP/1.1"]
+                          for k, v in self.headers.items():
+                              req_lines.append(f"{k}: {v}")
+                          backend.sendall(("\r\n".join(req_lines) + "\r\n\r\n").encode())
+                          socks = [self.connection, backend]
+                          while True:
+                              r, _, _ = select.select(socks, [], [], 60)
+                              if not r:
+                                  break
+                              for s in r:
+                                  data = s.recv(65536)
+                                  if not data:
+                                      backend.close()
+                                      return
+                                  (backend if s is self.connection else self.connection).sendall(data)
+                      except Exception:
+                          pass
+                      return
+
+                  try:
+                      conn = http.client.HTTPConnection("127.0.0.1", 6080, timeout=10)
+                      conn.request("GET", self.path)
+                      resp = conn.getresponse()
+                      body = resp.read()
+                      self.send_response(resp.status)
+                      for k, v in resp.getheaders():
+                          if k.lower() not in ("transfer-encoding", "connection"):
+                              self.send_header(k, v)
+                      self.end_headers()
+                      self.wfile.write(body)
+                  except Exception:
+                      self.send_response(502); self.end_headers()
+
+          threading.Thread(target=lambda: ThreadingHTTPServer(("0.0.0.0", 8080), UnifiedHandler).serve_forever(), daemon=True).start()
+
+          def launch_all_tunnels():
+              # 1. Start noVNC (6080) & Main Web Control Panel Cloudflare Tunnel (8080)
+              try:
+                  if os.path.isdir("C:/rdp/noVNC-1.5.0"):
+                      subprocess.Popen([sys.executable, "-m", "websockify", "--web", "C:/rdp/noVNC-1.5.0", "127.0.0.1:6080", "127.0.0.1:5900"], creationflags=0x08000000)
+                  if os.path.isfile("C:/rdp/cloudflared.exe"):
+                      subprocess.Popen(["C:/rdp/cloudflared.exe", "tunnel", "--url", "http://127.0.0.1:8080", "--logfile", "C:/rdp/cf_panel.log"], creationflags=0x08000000)
+              except Exception:
+                  pass
+
+              # 2. Start Root FileBrowser (C:\ + D_Drive) on Port 8081 with Dual Tunnels (Cloudflare + Bore.pub)
+              try:
+                  if os.path.isfile("C:/rdp/filebrowser.exe"):
+                      subprocess.Popen(
+                          ["C:/rdp/filebrowser.exe", "-r", "C:\\", "-a", "0.0.0.0", "-p", "8081", "--noauth", "-d", "C:/rdp/fb.db"],
+                          creationflags=0x08000000
+                      )
+                      if os.path.isfile("C:/rdp/cloudflared.exe"):
+                          subprocess.Popen(["C:/rdp/cloudflared.exe", "tunnel", "--url", "http://127.0.0.1:8081", "--logfile", "C:/rdp/cf_fb.log"], creationflags=0x08000000)
+              except Exception:
+                  pass
+
+              # 3. Bore.pub Loop for RDP (3389)
+              def bore_rdp_worker():
+                  while (time.time() - START_TS) / 60 < MAX_MINS:
+                      try:
+                          if os.path.isfile("C:/rdp/bore.exe"):
+                              with open("C:/rdp/bore_rdp.log", "w", encoding="utf-8") as bf:
+                                  p = subprocess.Popen(["C:/rdp/bore.exe", "local", "3389", "--to", "bore.pub"], stdout=bf, stderr=subprocess.STDOUT, creationflags=0x08000000)
+                                  p.wait()
+                      except Exception:
+                          pass
+                      time.sleep(3)
+
+              # 4. Bore.pub Backup Tunnel Loop for Root FileBrowser (8081)
+              def bore_fb_worker():
+                  while (time.time() - START_TS) / 60 < MAX_MINS:
+                      try:
+                          if os.path.isfile("C:/rdp/bore.exe"):
+                              with open("C:/rdp/bore_fb.log", "w", encoding="utf-8") as bf2:
+                                  p = subprocess.Popen(["C:/rdp/bore.exe", "local", "8081", "--to", "bore.pub"], stdout=bf2, stderr=subprocess.STDOUT, creationflags=0x08000000)
+                                  p.wait()
+                      except Exception:
+                          pass
+                      time.sleep(3)
+
+              # 5. Pinggy Loop for RDP (3389)
+              def pinggy_worker():
+                  while (time.time() - START_TS) / 60 < MAX_MINS:
+                      try:
+                          with open("C:/rdp/pinggy.log", "w", encoding="utf-8") as pf:
+                              p = subprocess.Popen(
+                                  ["ssh.exe", "-tt", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=NUL", "-o", "ServerAliveInterval=25", "-p", "443", "-R0:127.0.0.1:3389", "tcp@a.pinggy.io"],
+                                  stdout=pf, stderr=subprocess.STDOUT, creationflags=0x08000000
+                              )
+                              t0 = time.time()
+                              while p.poll() is None and (time.time() - t0) < 3300:
+                                  time.sleep(3)
+                              p.kill()
+                      except Exception:
+                          pass
+                      time.sleep(2)
+
+              threading.Thread(target=bore_rdp_worker, daemon=True).start()
+              threading.Thread(target=bore_fb_worker, daemon=True).start()
+              threading.Thread(target=pinggy_worker, daemon=True).start()
+
+          launch_all_tunnels()
+
+          def sync_all_tunnels():
+              if not LIVE_TUNNELS["ts_ip"] and os.path.isfile(r"C:\Program Files\Tailscale\tailscale.exe"):
+                  try:
+                      out = subprocess.check_output([r"C:\Program Files\Tailscale\tailscale.exe", "ip", "-4"], timeout=3).decode().strip()
+                      if out.startswith("100."):
+                          LIVE_TUNNELS["ts_ip"] = out
+                  except Exception:
+                      pass
+
+              if os.path.exists("C:/rdp/bore_rdp.log"):
+                  raw = re.sub(r"\x1b\[[0-9;]*m", "", open("C:/rdp/bore_rdp.log", errors="ignore").read())
+                  m = re.findall(r"(bore\.pub:[0-9]+)", raw)
+                  if m:
+                      LIVE_TUNNELS["bore_rdp"] = m[-1]
+
+              if os.path.exists("C:/rdp/bore_fb.log"):
+                  raw = re.sub(r"\x1b\[[0-9;]*m", "", open("C:/rdp/bore_fb.log", errors="ignore").read())
+                  m = re.findall(r"(bore\.pub:[0-9]+)", raw)
+                  if m:
+                      LIVE_TUNNELS["fb_bore"] = m[-1]
+
+              if os.path.exists("C:/rdp/pinggy.log"):
+                  raw = re.sub(r"\x1b\[[0-9;]*m", "", open("C:/rdp/pinggy.log", errors="ignore").read())
+                  m = re.findall(r"([a-zA-Z0-9.-]+\.a\.pinggy\.link:[0-9]+)", raw)
+                  if m:
+                      LIVE_TUNNELS["pinggy_rdp"] = m[-1]
+
+              if os.path.exists("C:/rdp/cf_panel.log"):
+                  raw = open("C:/rdp/cf_panel.log", errors="ignore").read()
+                  m = re.findall(r"(https://[a-zA-Z0-9-]+\.trycloudflare\.com)", raw)
+                  if m:
+                      LIVE_TUNNELS["cf_panel"] = m[-1]
+
+              if os.path.exists("C:/rdp/cf_fb.log"):
+                  raw = open("C:/rdp/cf_fb.log", errors="ignore").read()
+                  m = re.findall(r"(https://[a-zA-Z0-9-]+\.trycloudflare\.com)", raw)
+                  if m:
+                      LIVE_TUNNELS["fb_cf"] = m[-1]
+
+              if not LIVE_TUNNELS["rustdesk"]:
+                  roots = [
+                      r"C:\Windows\ServiceProfiles\LocalService\AppData\Roaming\RustDesk\config",
+                      os.path.expandvars(r"%APPDATA%\RustDesk\config"),
+                      r"C:\Users\runneradmin\AppData\Roaming\RustDesk\config"
+                  ]
+                  for d in roots:
+                      for fn in ("RustDesk.toml", "RustDesk2.toml"):
+                          fp = os.path.join(d, fn)
+                          if os.path.exists(fp):
+                              raw = open(fp, errors="ignore").read()
+                              m = re.search(r"id\s*=\s*'([0-9]+)'", raw)
+                              if m:
+                                  LIVE_TUNNELS["rustdesk"] = m.group(1)
+                                  break
+
+          def start_detached_backup(reason):
+              try:
+                  st = json.load(open("C:/rdp/backup_state.json", encoding="utf-8"))
+                  if st.get("active"):
+                      return
+              except Exception:
+                  pass
+              log_ev(f"Launched detached backup worker: {reason}")
+              subprocess.Popen(
+                  [sys.executable, "C:/rdp/backup_worker.py", reason],
+                  creationflags=0x00000008 | 0x08000000,
+                  close_fds=True
+              )
+
+          def cancel_backup():
+              try:
+                  st = json.load(open("C:/rdp/backup_state.json", encoding="utf-8"))
+                  st["cancel"] = True
+                  st["phase"] = "Cancelling..."
+                  with open("C:/rdp/backup_state.json", "w", encoding="utf-8") as f:
+                      json.dump(st, f)
+                  log_ev("Cancelled active cloud backup.")
+              except Exception:
+                  pass
+
+          def main_menu():
+              rows = [
+                  [{"text": "🚀 /start (Welcome & Warning)", "callback_data": "welcome_start"},
+                   {"text": "🔄 Refresh Live Panel", "callback_data": "info"}],
+                  [{"text": "📊 PC & Work Stats", "callback_data": "stats"},
+                   {"text": "📦 Start Backup (Live Speed)", "callback_data": "backup_now"}],
+                  [{"text": "📂 Downloads", "callback_data": "fm_dl"},
+                   {"text": "💾 D:\\ Drive", "callback_data": "fm_d"}],
+                  [{"text": "📄 Clean Reports", "callback_data": "send_reports"},
+                   {"text": "🔔 Voice Alarm", "callback_data": "test_alarm"}],
+                  [{"text": "🔌 Reset Tunnels", "callback_data": "restart_tun"},
+                   {"text": "🛑 Shutdown PC", "callback_data": "stop_pc"}]
+              ]
+              if LAST_GOFILE.get("id") and LAST_GOFILE.get("token"):
+                  rows.insert(3, [{"text": "🗑️ Delete GoFile Cloud Backup", "callback_data": "del_gofile"}])
+              rows.append([{"text": "🗑️ Hide / Delete This Msg", "callback_data": "del_self"}])
+              return json.dumps({"inline_keyboard": rows})
+
+          def dashboard_text():
+              sync_all_tunnels()
+              rem = max(0, int(MAX_MINS - (time.time() - START_TS) / 60))
+              ts_s = LIVE_TUNNELS["ts_ip"] or "⏳ Connecting..."
+              bore_s = LIVE_TUNNELS["bore_rdp"] or "⏳ Connecting..."
+              ping_s = LIVE_TUNNELS["pinggy_rdp"] or "⏳ Connecting..."
+              cf_p = LIVE_TUNNELS["cf_panel"]
+              panel_url = cf_p if cf_p else "⏳ Generating..."
+              vnc_url = f"{cf_p}/vnc.html?autoconnect=true&resize=scale" if cf_p else "⏳ Generating..."
+              fb_cf = LIVE_TUNNELS["fb_cf"] or "⏳ Generating..."
+              fb_bore = f"http://{LIVE_TUNNELS['fb_bore']}" if LIVE_TUNNELS["fb_bore"] else "⏳ Connecting..."
+              rd_s = LIVE_TUNNELS["rustdesk"] or "⏳ Starting..."
+
+              return (
+                  f"💵🏆 *AZIZ $100K MISSION — WINDOWS RDP CENTER* 🚀\n"
+                  f"━━━━━━━━━━━━━━━━━━━━\n"
+                  f"{get_deadline_banner()}\n"
+                  f"━━━━━━━━━━━━━━━━━━━━\n"
+                  f"🟢 *Status:* `ONLINE ({BASE_CREDS['setup_sec']}s)` | ⏳ *Session Left:* `{rem}m`\n"
+                  f"👤 *Username:* `root` | 🔑 *Fixed Pass:* `Aziz@2006`\n"
+                  f"━━━━━━━━━━━━━━━━━━━━\n"
+                  f"📂 *1. Root Online File Manager (Upload/Download Like Kaggle):*\n"
+                  f"• Primary (Cloudflare) : {fb_cf}\n"
+                  f"• Backup (Bore.pub)    : {fb_bore}\n\n"
+                  f"🖥 *2. 1-Click No-Pass Desktop & Web Speed Panel:*\n"
+                  f"• Direct Desktop (No Pass) : {vnc_url}\n"
+                  f"• Main Web & Speed Panel   : {panel_url}\n\n"
+                  f"📡 *3. Windows App (3 Direct TCP Links — Pass: Aziz@2006):*\n"
+                  f"• Tailscale (6h) : `{ts_s}`\n"
+                  f"• Bore TCP (6h)  : `{bore_s}`\n"
+                  f"• Pinggy TCP     : `{ping_s}`\n\n"
+                  f"🆔 *4. RustDesk Mobile:* `{rd_s}` (Pass: `Aziz@2006`)\n"
+                  f"━━━━━━━━━━━━━━━━━━━━\n"
+                  f"💸 _সব বাটন এই একটি মেসেজেই আপডেট হবে — চ্যাটে কোনো জঞ্জাল জমবে না!_"
+              )
+
+          def send_welcome_banner(chat_id, msg_id=None):
+              w_txt = (
+                  f"💵💸💰 *বিসমিল্লাহির রাহমানির রাহিম — স্বাগতম আজিজ!* 💰💸💵\n"
+                  f"━━━━━━━━━━━━━━━━━━━━\n"
+                  f"{get_deadline_banner()}\n"
+                  f"━━━━━━━━━━━━━━━━━━━━\n"
+                  f"🔥 *বড় ভাইয়ের কড়া রিমাইন্ডার:*\n"
+                  f"• হাতে সময় একদম কম—আলসেমি ঝেড়ে ফেলে *আউজুবিল্লাহি মিনাশ শাইতানির রাজিম* পড়ো!\n"
+                  f"• সব টুলস, আনলিমিটেড ৬ ঘণ্টার RDP (`root` / `Aziz@2006`), পাসওয়ার্ড ছাড়া ১-ক্লিক ডেস্কটপ আর Root File Manager রেডি!\n"
+                  f"• আজকেই টাকা তোলার কাজে ঝাঁপিয়ে পড়ো — PC কিনে হালাল বিজনেসে শিফট করতেই হবে! 🏆🚀💲\n"
+                  f"━━━━━━━━━━━━━━━━━━━━\n"
+                  f"👇 নিচের *Refresh Live Panel* বা যেকোনো বাটনে চাপ দিয়ে কাজ শুরু করো:"
+              )
+              render_screen(chat_id, msg_id, w_txt, main_menu())
+
+          def write_github_summary():
+              global SUMMARY_WRITTEN
+              if SUMMARY_WRITTEN:
+                  return
+              sum_file = os.environ.get("GITHUB_STEP_SUMMARY", "")
+              cf_p = LIVE_TUNNELS["cf_panel"]
+              vnc_url = f"{cf_p}/vnc.html?autoconnect=true&resize=scale" if cf_p else "Pending"
+              fb_bore = f"http://{LIVE_TUNNELS['fb_bore']}" if LIVE_TUNNELS["fb_bore"] else "Pending"
+              banner_clean = get_deadline_banner().replace("*", "").replace("`", "")
+              md = (
+                  "## 💵🚀 AZIZ $100K MISSION — WINDOWS RDP & ROOT FILE MANAGER\n\n"
+                  f"> {banner_clean.replace(chr(10), '  ' + chr(10) + '> ')}\n\n"
+                  "| Service / Access Method | Live Link / Address | Username | Password |\n"
+                  "| :--- | :--- | :--- | :--- |\n"
+                  f"| **1. Root FileBrowser (Cloudflare Primary)** | {LIVE_TUNNELS['fb_cf']} | — | **No Password (Direct)** |\n"
+                  f"| **2. Root FileBrowser (Bore Backup)** | {fb_bore} | — | **No Password (Direct)** |\n"
+                  f"| **3. 1-Click Browser Desktop (noVNC)** | {vnc_url} | `root` | **No Password (Direct)** |\n"
+                  f"| **4. Main Web & Live Speed Panel** | {cf_p} | `root` | `Aziz@2006` |\n"
+                  f"| **5. Windows App (Tailscale 6h)** | `{LIVE_TUNNELS['ts_ip']}` | `root` | `Aziz@2006` |\n"
+                  f"| **6. Windows App (Bore TCP 6h)** | `{LIVE_TUNNELS['bore_rdp']}` | `root` | `Aziz@2006` |\n"
+                  f"| **7. Windows App (Pinggy TCP)** | `{LIVE_TUNNELS['pinggy_rdp']}` | `root` | `Aziz@2006` |\n"
+                  f"| **8. RustDesk Mobile** | `{LIVE_TUNNELS['rustdesk']}` | — | `Aziz@2006` |\n"
+              )
+              print("\n" + md + "\n", flush=True)
+              if sum_file:
+                  try:
+                      with open(sum_file, "a", encoding="utf-8") as sf:
+                          sf.write(md)
+                      SUMMARY_WRITTEN = True
+                  except Exception:
+                      pass
+
+          def render_screen(chat_id, msg_id, text, markup):
+              global DASH_MSG_ID
+              if msg_id:
+                  res = api("editMessageText", {
+                      "chat_id": chat_id,
+                      "message_id": msg_id,
+                      "text": text,
+                      "parse_mode": "Markdown",
+                      "disable_web_page_preview": "true",
+                      "reply_markup": markup
+                  })
+                  if res.get("ok") or "message is not modified" in str(res.get("error", "")):
+                      DASH_MSG_ID = msg_id
+                      return
+              if DASH_MSG_ID:
+                  del_msg(chat_id, DASH_MSG_ID)
+              sent = api("sendMessage", {
+                  "chat_id": chat_id,
+                  "text": text,
+                  "parse_mode": "Markdown",
+                  "disable_web_page_preview": "true",
+                  "reply_markup": markup
+              })
+              if sent.get("ok"):
+                  DASH_MSG_ID = sent["result"]["message_id"]
+
+          def fmt_size(b):
+              for u in ["B", "KB", "MB", "GB"]:
+                  if b < 1024:
+                      return f"{b:.1f} {u}"
+                  b /= 1024
+              return f"{b:.1f} TB"
+
+          def list_folder(mode):
+              global FILE_CACHE
+              FILE_CACHE = {}
+              targets = []
+              if mode == "dl":
+                  for u in os.listdir("C:/Users"):
+                      p = os.path.join("C:/Users", u, "Downloads")
+                      if os.path.isdir(p):
+                          for item in os.listdir(p):
+                              targets.append(os.path.join(p, item))
+                  title = "📂 *DOWNLOADS MANAGER*"
+              else:
+                  excl = {"_actions", "_temp", "_tool", "hostedtoolcache", "System Volume Information", "$RECYCLE.BIN"}
+                  if os.path.exists("D:/"):
+                      for item in os.listdir("D:/"):
+                          if item not in excl:
+                              full = os.path.join("D:/", item)
+                              if item == "a" and os.path.isdir(full):
+                                  for sub in os.listdir(full):
+                                      if sub not in excl:
+                                          targets.append(os.path.join(full, sub))
+                              else:
+                                  targets.append(full)
+                  title = "💾 *D:\\ DRIVE MANAGER*"
+
+              if not targets:
+                  kb = json.dumps({"inline_keyboard": [[
+                      {"text": "🔙 Back", "callback_data": "info"},
+                      {"text": "🗑️ Delete Msg", "callback_data": "del_self"}
+                  ]]})
+                  return f"{title}\n━━━━━━━━━━━━━━━━━━━━\n_(ফোল্ডার একদম খালি — কোনো ফাইল নেই)_", kb
+
+              lines = [f"{title} (`{len(targets)}` items)\n━━━━━━━━━━━━━━━━━━━━"]
+              kb = []
+              for idx, path in enumerate(targets[:10], 1):
+                  name = os.path.basename(path)
+                  is_dir = os.path.isdir(path)
+                  sz = sum(os.path.getsize(os.path.join(r, f)) for r, _, fs in os.walk(path) for f in fs) if is_dir else os.path.getsize(path)
+                  icon = "📁" if is_dir else "📄"
+                  lines.append(f"`{idx}.` {icon} `{name}` — *{fmt_size(sz)}*")
+                  FILE_CACHE[str(idx)] = path
+                  row = [
+                      {"text": f"☁️ Up #{idx}", "callback_data": f"up_{idx}"},
+                      {"text": f"🗑 Del #{idx}", "callback_data": f"rm_{idx}"}
+                  ]
+                  if not is_dir and sz < 48 * 1024 * 1024:
+                      row.insert(0, {"text": f"⬇️ TG #{idx}", "callback_data": f"tg_{idx}"})
+                  kb.append(row)
+              kb.append([
+                  {"text": "🔙 Back to Panel", "callback_data": "info"},
+                  {"text": "🗑️ Delete Msg", "callback_data": "del_self"}
+              ])
+              return "\n".join(lines), json.dumps({"inline_keyboard": kb})
+
+          def delete_gofile_backup():
+              global LAST_GOFILE
+              fid = LAST_GOFILE.get("id")
+              tok = LAST_GOFILE.get("token")
+              if not fid or not tok:
+                  return "⚠️ ডিলিট করার মতো কোনো অ্যাক্টিভ GoFile ব্যাকআপ টোকেন নেই।"
+              try:
+                  payload = json.dumps({"contentsId": fid}).encode()
+                  req = urllib.request.Request("https://api.gofile.io/contents", data=payload, method="DELETE")
+                  req.add_header("Authorization", f"Bearer {tok}")
+                  req.add_header("Content-Type", "application/json")
+                  with urllib.request.urlopen(req, timeout=20) as r:
+                      res = json.loads(r.read().decode())
+                  if res.get("status") == "ok":
+                      log_ev(f"Deleted GoFile Backup ID: {fid}")
+                      LAST_GOFILE = {}
+                      return "✅ *GoFile সার্ভার থেকে ব্যাকআপ ফাইলটি স্থায়ীভাবে ডিলিট করা হইছে!*"
+                  return f"⚠️ সার্ভার রেসপন্স: {res}"
+              except Exception as e:
+                  return f"❌ ডিলিট এরর: {e}"
+
+          def trigger_loud_alarm(mins_left):
+              log_ev(f"Triggered loud voice & popup alarm ({mins_left} mins remaining).")
+              ps_cmd = (
+                  "$ws = New-Object -ComObject WScript.Shell; "
+                  "1..40 | ForEach-Object { $ws.SendKeys([char]175) }; "
+                  "Add-Type -AssemblyName System.Speech; "
+                  "$sp = New-Object System.Speech.Synthesis.SpeechSynthesizer; "
+                  "$sp.Volume = 100; $sp.Rate = 0; "
+                  f"$sp.Speak('Attention Aziz! Only {mins_left} minutes remaining before RDP shuts down. Please finish your work and save your files!'); "
+                  f"Start-Process msg.exe -ArgumentList '* /TIME:20 WARNING AZIZ: Only {mins_left} minutes left before RDP auto-shutdown!' -NoNewWindow"
+              )
+              subprocess.Popen(["powershell", "-NoProfile", "-Command", ps_cmd])
+
+          def generate_clean_reports(status_note="Running"):
+              sync_all_tunnels()
+              now_str = datetime.now(BD_TZ).strftime("%Y-%m-%d %I:%M:%S %p")
+              up_mins = int((time.time() - START_TS) / 60)
+              rem_mins = max(0, MAX_MINS - up_mins)
+              cf_p = LIVE_TUNNELS["cf_panel"]
+              vnc_url = f"{cf_p}/vnc.html?autoconnect=true&resize=scale" if cf_p else "N/A"
+              fb_bore = f"http://{LIVE_TUNNELS['fb_bore']}" if LIVE_TUNNELS["fb_bore"] else "N/A"
+
+              r1 = (
+                  "============================================================\n"
+                  "              WINDOWS RDP SESSION TIMELINE REPORT           \n"
+                  "============================================================\n"
+                  f"Session Status   : {status_note}\n"
+                  f"Started At       : {START_DT} BST\n"
+                  f"Report Time      : {now_str} BST\n"
+                  f"Total Uptime     : {up_mins} Minutes (Remaining: {rem_mins} Mins)\n"
+                  "------------------------------------------------------------\n"
+                  "ALL REMOTE LINKS & CREDENTIALS:\n"
+                  f"  1. Root FB (CF)  : {LIVE_TUNNELS['fb_cf']} (No Password)\n"
+                  f"  2. Root FB (Bore): {fb_bore} (No Password)\n"
+                  f"  3. 1-Click VNC   : {vnc_url} (No Password)\n"
+                  f"  4. Web Panel     : {cf_p}\n"
+                  f"  5. Tailscale IP  : {LIVE_TUNNELS['ts_ip']}\n"
+                  f"  6. Bore RDP TCP  : {LIVE_TUNNELS['bore_rdp']}\n"
+                  f"  7. Pinggy TCP    : {LIVE_TUNNELS['pinggy_rdp']}\n"
+                  f"  8. RustDesk ID   : {LIVE_TUNNELS['rustdesk']}\n"
+                  "  Username         : root\n"
+                  "  Fixed Password   : Aziz@2006\n"
+                  "------------------------------------------------------------\n"
+                  "ACTIVITY LOG TIMELINE:\n"
+                  + "\n".join(f"  {ev}" for ev in SESSION_EVENTS) +
+                  "\n============================================================\n"
+              )
+              f1 = "C:/rdp/1_Session_Timeline_Report.txt"
+              with open(f1, "w", encoding="utf-8") as fp1:
+                  fp1.write(r1)
+
+              g_link = LAST_GOFILE.get("link", "Not uploaded yet")
+              g_id = LAST_GOFILE.get("id", "N/A")
+              g_tok = LAST_GOFILE.get("token", "N/A")
+              r2 = (
+                  "============================================================\n"
+                  "           CLOUD BACKUP & DELETE CONTROL REPORT             \n"
+                  "============================================================\n"
+                  f"Generated At     : {now_str} BST\n"
+                  "Archive Format   : 7z (No Compression + Encrypted File Names)\n"
+                  "Password Policy  : Protected with your personal key (Hidden)\n"
+                  "Auto-Expiry      : GoFile guest files auto-expire after inactivity\n"
+                  "------------------------------------------------------------\n"
+                  "CLOUD LINK & DELETE CREDENTIALS:\n"
+                  f"  Download Link  : {g_link}\n"
+                  f"  Content ID     : {g_id}\n"
+                  f"  Guest Token    : {g_tok}\n"
+                  "------------------------------------------------------------\n"
+                  "HOW TO DELETE MANUALLY ANYTIME (Even after PC shuts down):\n"
+                  f'  curl -X DELETE "https://api.gofile.io/contents" \\\n'
+                  f'       -H "Authorization: Bearer {g_tok}" \\\n'
+                  f'       -H "Content-Type: application/json" \\\n'
+                  f'       -d \'{{"contentsId":"{g_id}"}}\'\n'
+                  "============================================================\n"
+              )
+              f2 = "C:/rdp/2_Backup_And_Delete_Access.txt"
+              with open(f2, "w", encoding="utf-8") as fp2:
+                  fp2.write(r2)
+              return f1, f2
+
+          # Live Telegram Backup Progress Watcher (Separate Message Refreshed Every 2s)
+          def backup_tg_watcher():
+              global LAST_GOFILE
+              prog_msg_id = None
+              last_text = ""
+              while (time.time() - START_TS) / 60 < MAX_MINS:
+                  time.sleep(2)
+                  if not TOKEN or not ADMIN_ID:
+                      continue
+                  try:
+                      st = json.load(open("C:/rdp/backup_state.json", encoding="utf-8"))
+                  except Exception:
+                      continue
+
+                  if st.get("active"):
+                      bar_filled = int(st.get("percent", 0) / 10)
+                      bar = "🟩" * bar_filled + "⬜" * (10 - bar_filled)
+                      txt = (
+                          f"💵 *LIVE CLOUD BACKUP & SPEED MONITOR* 🚀\n"
+                          f"━━━━━━━━━━━━━━━━━━━━\n"
+                          f"⚙️ *Phase:* `{st.get('phase')}`\n"
+                          f"📄 *File:* `{st.get('current_file')}` (`{st.get('index')}/{st.get('total')}`)\n"
+                          f"📊 {bar} *{st.get('percent')}%*\n"
+                          f"⚡ *Upload Speed:* `{st.get('speed_mbps')} MB/s`\n"
+                          f"📦 *Transferred:* `{st.get('sent_mb')} / {st.get('total_mb')} MB`"
+                      )
+                      kb = json.dumps({"inline_keyboard": [[{"text": "❌ Cancel Cloud Upload", "callback_data": "cancel_backup"}]]})
+                      if txt != last_text:
+                          last_text = txt
+                          if not prog_msg_id:
+                              sent = api("sendMessage", {"chat_id": ADMIN_ID, "text": txt, "parse_mode": "Markdown", "reply_markup": kb})
+                              if sent.get("ok"):
+                                  prog_msg_id = sent["result"]["message_id"]
+                          else:
+                              api("editMessageText", {"chat_id": ADMIN_ID, "message_id": prog_msg_id, "text": txt, "parse_mode": "Markdown", "reply_markup": kb})
+                  elif prog_msg_id:
+                      phase = st.get("phase", "Finished")
+                      link = st.get("link", "")
+                      if link:
+                          LAST_GOFILE = {"link": link, "id": st.get("id", ""), "token": st.get("token", ""), "time": datetime.now(BD_TZ).strftime("%I:%M %p")}
+                          log_ev(f"Backup uploaded to GoFile: {link}")
+                      final_txt = (
+                          f"✅ *CLOUD BACKUP {phase.upper()}!* 💰\n"
+                          f"━━━━━━━━━━━━━━━━━━━━\n"
+                          f"🔗 *GoFile Link:* {link or 'N/A'}\n"
+                          f"⚡ *Avg Speed:* `{st.get('speed_mbps')} MB/s` | 📦 *Size:* `{st.get('total_mb')} MB`"
+                      )
+                      kb_done = json.dumps({"inline_keyboard": [[{"text": "🗑️ Delete This Msg", "callback_data": "del_any"}]]})
+                      api("editMessageText", {"chat_id": ADMIN_ID, "message_id": prog_msg_id, "text": final_txt, "parse_mode": "Markdown", "reply_markup": kb_done})
+                      if link:
+                          f1, f2 = generate_clean_reports("Backup Completed")
+                          api("sendDocument", {"chat_id": ADMIN_ID, "caption": "📄 ১. সেশন টাইমলাইন রিপোর্ট"}, file_path=f1)
+                          api("sendDocument", {"chat_id": ADMIN_ID, "caption": "📄 ২. ব্যাকআপ ও ডিলিট কন্ট্রোল ফাইল"}, file_path=f2)
+                          if DASH_MSG_ID:
+                              render_screen(ADMIN_ID, DASH_MSG_ID, dashboard_text(), main_menu())
+                      prog_msg_id = None
+                      last_text = ""
+
+          threading.Thread(target=backup_tg_watcher, daemon=True).start()
+
+          for _ in range(6):
+              time.sleep(1)
+              sync_all_tunnels()
+              if LIVE_TUNNELS["bore_rdp"] and LIVE_TUNNELS["cf_panel"] and LIVE_TUNNELS["fb_cf"]:
+                  break
+
+          write_github_summary()
+
+          if TOKEN and ADMIN_ID:
+              if os.path.exists("C:/rdp/boot_msg.id"):
+                  old_id = open("C:/rdp/boot_msg.id").read().strip()
+                  del_msg(ADMIN_ID, old_id)
+              render_screen(ADMIN_ID, None, dashboard_text(), main_menu())
+
+          last_snapshot = dict(LIVE_TUNNELS)
+          last_sync_check = time.time()
+          offset = 0
+
+          while (time.time() - START_TS) / 60 < MAX_MINS:
+              elapsed_m = int((time.time() - START_TS) / 60)
+              rem_m = max(0, MAX_MINS - elapsed_m)
+
+              if time.time() - last_sync_check >= 3:
+                  last_sync_check = time.time()
+                  sync_all_tunnels()
+                  if LIVE_TUNNELS != last_snapshot:
+                      last_snapshot = dict(LIVE_TUNNELS)
+                      if not SUMMARY_WRITTEN and LIVE_TUNNELS["cf_panel"] and LIVE_TUNNELS["fb_cf"]:
+                          write_github_summary()
+                      if ADMIN_ID and DASH_MSG_ID:
+                          render_screen(ADMIN_ID, DASH_MSG_ID, dashboard_text(), main_menu())
+
+              if not BACKUP_DONE and elapsed_m >= BACKUP_MIN:
+                  BACKUP_DONE = True
+                  start_detached_backup("Auto 5-Hour Backup (1h Left)")
+
+              if elapsed_m >= ALARM_MIN and (elapsed_m - LAST_ALARM_MIN) >= 5:
+                  LAST_ALARM_MIN = elapsed_m
+                  trigger_loud_alarm(rem_m)
+                  if ADMIN_ID:
+                      render_screen(ADMIN_ID, DASH_MSG_ID, f"🚨 *জরুরি অ্যালার্ম! আর মাত্র {rem_m} মিনিট বাকি!*\n━━━━━━━━━━━━━━━━━━━━\nপিসিতে ফুল ভলিউমে ভয়েস অ্যালার্ম বাজানো হইছে—দ্রুত কাজ গুছিয়ে নাও!", main_menu())
+
+              if not TOKEN:
+                  time.sleep(5)
+                  continue
+
+              res = api("getUpdates", {"offset": offset, "timeout": 10})
+              for u in res.get("result", []):
+                  offset = u["update_id"] + 1
+                  if "message" in u:
+                      cid = str(u["message"]["chat"]["id"])
+                      if ADMIN_ID and cid != ADMIN_ID:
+                          continue
+                      if not ADMIN_ID:
+                          ADMIN_ID = cid
+                      txt = u["message"].get("text", "")
+                      # Keep user's /start message intact & send rich Welcome + Deadline Warning + Dashboard
+                      if txt.startswith("/start") or txt.startswith("/menu"):
+                          send_welcome_banner(cid, None)
+
+                  elif "callback_query" in u:
+                      cq = u["callback_query"]
+                      cid = str(cq["message"]["chat"]["id"])
+                      mid = cq["message"]["message_id"]
+                      if ADMIN_ID and cid != ADMIN_ID:
+                          continue
+                      data = cq["data"]
+                      api("answerCallbackQuery", {"callback_query_id": cq["id"]})
+
+                      if data == "del_any":
+                          del_msg(cid, mid)
+                      elif data == "del_self":
+                          del_msg(cid, mid)
+                          if DASH_MSG_ID == mid:
+                              DASH_MSG_ID = None
+                      elif data == "welcome_start":
+                          send_welcome_banner(cid, mid)
+                      elif data == "info":
+                          render_screen(cid, mid, dashboard_text(), main_menu())
+                      elif data == "stats":
+                          c_free = shutil.disk_usage("C:/").free / (1024**3)
+                          d_free = shutil.disk_usage("D:/").free / (1024**3) if os.path.exists("D:/") else 0
+                          procs = subprocess.check_output('tasklist /FI "STATUS eq RUNNING" /FO CSV /NH', shell=True).decode(errors="ignore").splitlines()
+                          sys_p = ("svchost", "conhost", "csrss", "wininit", "smss", "services", "lsass")
+                          top_apps = sorted(list({p.split(",")[0].strip('"') for p in procs if p.strip() and not p.lower().startswith(sys_p)}))[:8]
+                          apps_str = ", ".join(top_apps)
+                          st = (
+                              f"📊 *PC LIVE SYSTEM & WORK STATS*\n"
+                              f"━━━━━━━━━━━━━━━━━━━━\n"
+                              f"{get_deadline_banner()}\n"
+                              f"━━━━━━━━━━━━━━━━━━━━\n"
+                              f"⏱ চলেছে: `{elapsed_m} মিনিট` | বাকি: `{rem_m} মিনিট`\n"
+                              f"💽 C: Free: `{c_free:.1f} GB` | D: Free: `{d_free:.1f} GB`\n"
+                              f"👤 User: `root` | Pass: `Aziz@2006`\n"
+                              f"🖥 Active Apps:\n`{apps_str}`"
+                          )
+                          render_screen(cid, mid, st, main_menu())
+                      elif data == "fm_dl":
+                          t, m = list_folder("dl")
+                          render_screen(cid, mid, t, m)
+                      elif data == "fm_d":
+                          t, m = list_folder("d")
+                          render_screen(cid, mid, t, m)
+                      elif data.startswith("tg_"):
+                          p = FILE_CACHE.get(data.split("_")[1])
+                          if p and os.path.isfile(p):
+                              api("sendDocument", {"chat_id": cid, "caption": f"📄 {os.path.basename(p)}"}, file_path=p)
+                      elif data.startswith("up_"):
+                          p = FILE_CACHE.get(data.split("_")[1])
+                          if p and os.path.exists(p):
+                              stage = "C:/rdp/stage_single"
+                              shutil.rmtree(stage, ignore_errors=True)
+                              os.makedirs(stage, exist_ok=True)
+                              dst = os.path.join(stage, os.path.basename(p))
+                              if os.path.isdir(p):
+                                  shutil.copytree(p, dst, dirs_exist_ok=True)
+                              else:
+                                  shutil.copy2(p, dst)
+                              start_detached_backup(f"Single Upload: {os.path.basename(p)}")
+                      elif data.startswith("rm_"):
+                          p = FILE_CACHE.get(data.split("_")[1])
+                          if p and os.path.exists(p):
+                              if os.path.isdir(p):
+                                  shutil.rmtree(p, ignore_errors=True)
+                              else:
+                                  os.remove(p)
+                              log_ev(f"Deleted local file: {os.path.basename(p)}")
+                              render_screen(cid, mid, f"🗑 `{os.path.basename(p)}` পিসি থেকে ডিলিট করা হইছে!", main_menu())
+                      elif data == "backup_now":
+                          start_detached_backup("Manual Cloud Backup")
+                      elif data == "cancel_backup":
+                          cancel_backup()
+                      elif data == "del_gofile":
+                          res_msg = delete_gofile_backup()
+                          render_screen(cid, mid, res_msg, main_menu())
+                      elif data == "send_reports":
+                          f1, f2 = generate_clean_reports("Live Snapshot Report")
+                          api("sendDocument", {"chat_id": cid, "caption": "📄 ১. সেশন টাইমলাইন রিপোর্ট"}, file_path=f1)
+                          api("sendDocument", {"chat_id": cid, "caption": "📄 ২. ব্যাকআপ ও ডিলিট কন্ট্রোল ফাইল"}, file_path=f2)
+                      elif data == "test_alarm":
+                          trigger_loud_alarm(rem_m)
+                          render_screen(cid, mid, "🔔 *ভয়েস অ্যালার্ম বাজানো হইছে!*\n━━━━━━━━━━━━━━━━━━━━\nপিসিতে ১০০% ভলিউমে ভয়েস এবং স্ক্রিনে ওয়ার্নিং পপআপ পাঠানো হইছে।", main_menu())
+                      elif data == "restart_tun":
+                          subprocess.run(["taskkill", "/F", "/IM", "bore.exe"], check=False)
+                          subprocess.run(["taskkill", "/F", "/IM", "ssh.exe"], check=False)
+                          if os.path.isfile(r"C:\Program Files\Tailscale\tailscale.exe"):
+                              subprocess.run([r"C:\Program Files\Tailscale\tailscale.exe", "up"], check=False)
+                          time.sleep(3)
+                          log_ev("Reset all remote tunnels.")
+                          render_screen(cid, mid, dashboard_text(), main_menu())
+                      elif data == "stop_pc":
+                          log_ev("Manual Safe Shutdown triggered by user.")
+                          f1, f2 = generate_clean_reports("Gracefully Closed by User")
+                          render_screen(cid, mid, "🛑 *পিসি নিরাপদে বন্ধ করা হইছে!*\nনিচে ফাইনাল রিপোর্ট ফাইলগুলো দিয়ে দেওয়া হইলো:", json.dumps({"inline_keyboard": [[{"text": "🗑️ Delete This Msg", "callback_data": "del_self"}]]}))
+                          api("sendDocument", {"chat_id": cid, "caption": "📄 ১. ফাইনাল সেশন টাইমলাইন রিপোর্ট"}, file_path=f1)
+                          api("sendDocument", {"chat_id": cid, "caption": "📄 ২. ব্যাকআপ ও ডিলিট কন্ট্রোল ফাইল"}, file_path=f2)
+                          sys.exit(0)
+
+          log_ev("355-Minute Limit Reached. Auto-Shutting Down Safely.")
+          f1_end, f2_end = generate_clean_reports("Completed Full 355-Min Session")
+          if TOKEN and ADMIN_ID:
+              render_screen(ADMIN_ID, DASH_MSG_ID, "⏰ *৩৫৫ মিনিট পূর্ণ হইছে!*\nঅ্যাকাউন্ট সেফটির জন্য পিসি অটো বন্ধ করা হইলো। নিচে সব ফাইনাল রিপোর্ট ফাইল দেওয়া হইলো:", json.dumps({"inline_keyboard": [[{"text": "🗑️ Delete This Msg", "callback_data": "del_self"}]]}))
+              api("sendDocument", {"chat_id": ADMIN_ID, "caption": "📄 ১. ফাইনাল সেশন টাইমলাইন রিপোর্ট"}, file_path=f1_end)
+              api("sendDocument", {"chat_id": ADMIN_ID, "caption": "📄 ২. ব্যাকআপ ও ডিলিট কন্ট্রোল ফাইল"}, file_path=f2_end)
