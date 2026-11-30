@@ -1,0 +1,121 @@
+name: Ultra-Fast 3-in-1 Windows RDP (Zero Key)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  ultra-rdp:
+    runs-on: windows-latest
+    timeout-minutes: 356
+
+    steps:
+      - name: 1. Zero-Latency Performance & Security Hardening
+        run: |
+          # Disable Windows Defender Real-Time Monitoring (Cuts CPU/Disk lag by 60%)
+          Set-MpPreference -DisableRealtimeMonitoring $true -ErrorAction SilentlyContinue
+
+          # Set High Performance Power Plan
+          powercfg /setactive 8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c
+
+          # Disable Visual Animations for Crisp Mobile Streaming
+          Set-ItemProperty -Path "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\VisualEffects" -Name "VisualFXSetting" -Value 2 -Force -ErrorAction SilentlyContinue
+
+          # Network TCP Low-Latency Optimization
+          netsh int tcp set global autotuninglevel=normal
+          netsh int tcp set global rss=enabled
+
+          # Enable Secure Native RDP with NLA & TLS Encryption
+          Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server' -Name "fDenyTSConnections" -Value 0 -Force
+          Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp' -Name "UserAuthentication" -Value 1 -Force
+          Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp' -Name "SecurityLayer" -Value 2 -Force
+
+          # Open Firewall Ports for RDP (3389) & VNC (5900/6080)
+          netsh advfirewall firewall add rule name="Secure-RDP" dir=in action=allow protocol=TCP localport=3389
+          netsh advfirewall firewall add rule name="noVNC-Web" dir=in action=allow protocol=TCP localport=6080
+          Restart-Service -Name TermService -Force
+
+      - name: 2. Create Admin User with Strong Password
+        run: |
+          $chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789@#%!'
+          $pass = -join ((1..16) | ForEach-Object { $chars[(Get-Random -Maximum $chars.Length)] })
+          $securePass = ConvertTo-SecureString $pass -AsPlainText -Force
+
+          New-LocalUser -Name "AzizAdmin" -Password $securePass -AccountNeverExpires
+          Add-LocalGroupMember -Group "Administrators" -Member "AzizAdmin"
+          Add-LocalGroupMember -Group "Remote Desktop Users" -Member "AzizAdmin"
+
+          echo "RDP_USER=AzizAdmin" >> $env:GITHUB_ENV
+          echo "RDP_PASS=$pass" >> $env:GITHUB_ENV
+
+      - name: 3. Setup RustDesk + noVNC + Native RDP Tunnels (Zero Key)
+        run: |
+          New-Item -ItemType Directory -Path "C:\rdp_tools" -Force | Out-Null
+          cd C:\rdp_tools
+
+          # --- A. Setup RustDesk (Latest Official GitHub Release) ---
+          Write-Host "Installing RustDesk..."
+          $rdRelease = Invoke-RestMethod -Uri "https://api.github.com/repos/rustdesk/rustdesk/releases/latest"
+          $rdAsset = $rdRelease.assets | Where-Object { $_.name -like "*x86_64.exe" -and $_.name -notlike "*sciter*" } | Select-Object -First 1
+          Invoke-WebRequest -Uri $rdAsset.browser_download_url -OutFile "C:\rdp_tools\rustdesk.exe"
+          Start-Process "C:\rdp_tools\rustdesk.exe" -ArgumentList "--silent-install" -Wait
+          Start-Sleep -Seconds 5
+          $rdExe = "$env:ProgramFiles\RustDesk\rustdesk.exe"
+          if (-not (Test-Path $rdExe)) { $rdExe = "C:\rdp_tools\rustdesk.exe" }
+          & $rdExe --password "$env:RDP_PASS"
+          Start-Sleep -Seconds 3
+          $rdID = (& $rdExe --get-id | Out-String).Trim()
+          echo "RUSTDESK_ID=$rdID" >> $env:GITHUB_ENV
+
+          # --- B. Setup TightVNC + noVNC + Cloudflare Quick Tunnel ---
+          Write-Host "Installing TightVNC & noVNC..."
+          Invoke-WebRequest -Uri "https://www.tightvnc.com/download/2.8.85/tightvnc-2.8.85-gpl-setup-64bit.msi" -OutFile "C:\rdp_tools\tvnc.msi"
+          Start-Process msiexec.exe -ArgumentList "/i C:\rdp_tools\tvnc.msi /quiet /norestart ADDLOCAL=Server SERVER_REGISTER_AS_SERVICE=1 SERVER_ADD_FIREWALL_EXCEPTION=1 SERVER_ALLOW_SAS=1 SET_USEVNCAUTHENTICATION=1 VALUE_OF_USEVNCAUTHENTICATION=1 SET_PASSWORD=1 VALUE_OF_PASSWORD=$($env:RDP_PASS.Substring(0,8))" -Wait
+
+          python -m pip install -q websockify
+          Invoke-WebRequest -Uri "https://github.com/novnc/noVNC/archive/refs/tags/v1.5.0.zip" -OutFile "C:\rdp_tools\novnc.zip"
+          Expand-Archive -Path "C:\rdp_tools\novnc.zip" -DestinationPath "C:\rdp_tools" -Force
+          Start-Process python -ArgumentList "-m websockify --web C:\rdp_tools\noVNC-1.5.0 6080 localhost:5900" -WindowStyle Hidden
+
+          Invoke-WebRequest -Uri "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe" -OutFile "C:\rdp_tools\cloudflared.exe"
+          Start-Process "C:\rdp_tools\cloudflared.exe" -ArgumentList "tunnel --url http://localhost:6080 --logfile C:\rdp_tools\cf.log" -WindowStyle Hidden
+          Start-Sleep -Seconds 8
+          $cfUrl = (Select-String -Path "C:\rdp_tools\cf.log" -Pattern "https://[a-zA-Z0-9-]+\.trycloudflare\.com" | ForEach-Object { $_.Matches.Value } | Select-Object -First 1)
+          echo "NOVNC_URL=$cfUrl/vnc.html" >> $env:GITHUB_ENV
+
+      - name: 4. Live Connection Info & 355-Min Safe Auto-Stop Loop
+        run: |
+          # Start Zero-Key Pinggy TCP Tunnel for Native Windows App (Port 3389)
+          Start-Process powershell -ArgumentList "-NoProfile -Command `"while(`$true){ ssh -p 443 -o StrictHostKeyChecking=no -o ServerAliveInterval=30 -R0:localhost:3389 tcp@a.pinggy.io > C:\rdp_tools\pinggy.log 2>&1; Start-Sleep -Seconds 3 }`"" -WindowStyle Hidden
+          Start-Sleep -Seconds 6
+
+          $startTime = Get-Date
+          $maxMinutes = 355  # Stops 5 mins before GitHub's 6-hour limit for safety
+
+          while (((Get-Date) - $startTime).TotalMinutes -lt $maxMinutes) {
+              Clear-Host
+              $winAppAddr = (Select-String -Path "C:\rdp_tools\pinggy.log" -Pattern "[a-zA-Z0-9.-]+\.a\.pinggy\.link:[0-9]+" | ForEach-Object { $_.Matches.Value } | Select-Object -Last 1)
+              $vncPass = $env:RDP_PASS.Substring(0,8)
+              $rem = [math]::Round($maxMinutes - ((Get-Date) - $startTime).TotalMinutes)
+
+              Write-Host "==========================================================" -ForegroundColor Cyan
+              Write-Host "  ULTRA 3-IN-1 WINDOWS RDP READY (Remaining: $rem mins)" -ForegroundColor Green
+              Write-Host "==========================================================" -ForegroundColor Cyan
+              Write-Host "[1] WINDOWS APP (Native RDP - Fastest):" -ForegroundColor Yellow
+              Write-Host "    PC Name  : $winAppAddr"
+              Write-Host "    Username : $env:RDP_USER"
+              Write-Host "    Password : $env:RDP_PASS"
+              Write-Host "----------------------------------------------------------"
+              Write-Host "[2] RUSTDESK APP (Best for Mobile Touch):" -ForegroundColor Yellow
+              Write-Host "    ID       : $env:RUSTDESK_ID"
+              Write-Host "    Password : $env:RDP_PASS"
+              Write-Host "----------------------------------------------------------"
+              Write-Host "[3] noVNC BROWSER (Zero App Needed):" -ForegroundColor Yellow
+              Write-Host "    URL      : $env:NOVNC_URL"
+              Write-Host "    VNC Pass : $vncPass"
+              Write-Host "==========================================================" -ForegroundColor Cyan
+
+              Start-Sleep -Seconds 60
+          }
+
+          Write-Host "355 Minutes Reached! Gracefully shutting down for account safety..." -ForegroundColor Magenta
+          exit 0
