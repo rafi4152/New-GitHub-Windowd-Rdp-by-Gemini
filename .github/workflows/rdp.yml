@@ -1,4 +1,4 @@
-name: Pro 6-Link Windows RDP + Root FileBrowser + 3-Way Speed Monitor
+name: Gaming-Mode Windows RDP + Root File Manager + 3-Way Speed Monitor
 
 on:
   workflow_dispatch:
@@ -9,7 +9,7 @@ jobs:
     timeout-minutes: 356
 
     steps:
-      - name: 1. Fast Setup, User 'root' (Aziz@2006), No-Pass VNC & FileBrowser (<35s)
+      - name: 1. Gaming Mode Boost, User 'root' (Aziz@2006) & Fast Setup (<30s)
         env:
           TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
           TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
@@ -31,14 +31,44 @@ jobs:
           if ($chatId) { $chatId | Out-File "C:\rdp\chat.id" -Encoding ASCII }
 
           if ($env:TG_BOT_TOKEN -and $chatId) {
-            $enc = [uri]::EscapeDataString("💵⚡ [1/2] Windows সার্ভার বুট, 'root' ইউজার ও Root File Manager সেটআপ চলতাছে...")
+            $enc = [uri]::EscapeDataString("🔥⚡ [1/2] Gaming Mode বুস্ট, 'root' ইউজার ও Root File Manager সেটআপ চলতাছে...")
             $resp = curl.exe -s --max-time 8 "https://api.telegram.org/bot$($env:TG_BOT_TOKEN)/sendMessage?chat_id=$chatId&text=$enc" | ConvertFrom-Json
             if ($resp.ok) { $resp.result.message_id | Out-File "C:\rdp\boot_msg.id" -Encoding ASCII }
           }
 
-          # 1. Performance, 2G Crisp Display & Security Hardening
-          Set-MpPreference -DisableRealtimeMonitoring $true -ErrorAction SilentlyContinue
-          powercfg /setactive 8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c
+          # 1. EXTREME GAMING MODE & ULTIMATE PERFORMANCE BOOST (Zero Throttling)
+          powercfg -duplicatescheme e9a42b02-d5df-448d-aa00-03f14749eb61 2>$null | Out-Null
+          $ult = (powercfg /list | Select-String "Ultimate Performance" | ForEach-Object { ($_ -split '\s+')[3] } | Select-Object -First 1)
+          if ($ult) { powercfg /setactive $ult } else { powercfg /setactive 8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c }
+          powercfg /h off 2>$null
+          powercfg /change monitor-timeout-ac 0
+          powercfg /change standby-timeout-ac 0
+
+          # Disable Power Throttling, Battery Saver & Enable Windows Game Mode + GPU Scheduling
+          New-Item -Path "HKLM:\SYSTEM\CurrentControlSet\Control\Power\PowerThrottling" -Force | Out-Null
+          Set-ItemProperty -Path "HKLM:\SYSTEM\CurrentControlSet\Control\Power\PowerThrottling" -Name "PowerThrottlingOff" -Value 1 -Type DWord -Force
+          New-Item -Path "HKCU:\Software\Microsoft\GameBar" -Force | Out-Null
+          Set-ItemProperty -Path "HKCU:\Software\Microsoft\GameBar" -Name "AllowAutoGameMode" -Value 1 -Type DWord -Force
+          Set-ItemProperty -Path "HKCU:\Software\Microsoft\GameBar" -Name "AutoGameModeEnabled" -Value 1 -Type DWord -Force
+          Set-ItemProperty -Path "HKLM:\SYSTEM\CurrentControlSet\Control\GraphicsDrivers" -Name "HwSchMode" -Value 2 -Type DWord -Force -ErrorAction SilentlyContinue
+
+          # Multimedia & Network Gaming Priority (0% CPU Reservation, No Network Throttling)
+          $mmcss = "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile"
+          Set-ItemProperty -Path $mmcss -Name "SystemResponsiveness" -Value 0 -Type DWord -Force
+          Set-ItemProperty -Path $mmcss -Name "NetworkThrottlingIndex" -Value 0xffffffff -Type DWord -Force
+          New-Item -Path "$mmcss\Tasks\Games" -Force | Out-Null
+          Set-ItemProperty -Path "$mmcss\Tasks\Games" -Name "GPU Priority" -Value 8 -Type DWord -Force
+          Set-ItemProperty -Path "$mmcss\Tasks\Games" -Name "Priority" -Value 6 -Type DWord -Force
+          Set-ItemProperty -Path "$mmcss\Tasks\Games" -Name "Scheduling Category" -Value "High" -Force
+
+          # Kill Heavy Background Bloat (Defender, Search Indexing, SysMain, DiagTrack)
+          Set-MpPreference -DisableRealtimeMonitoring $true -DisableIOAVProtection $true -ErrorAction SilentlyContinue
+          foreach ($svc in @("WSearch", "SysMain", "DiagTrack", "wuauserv")) {
+            Stop-Service -Name $svc -Force -ErrorAction SilentlyContinue
+            Set-Service -Name $svc -StartupType Disabled -ErrorAction SilentlyContinue
+          }
+
+          # TCP Low-Latency & 2G Crisp Display Tuning
           netsh int tcp set global autotuninglevel=normal | Out-Null
           netsh int tcp set global rss=enabled | Out-Null
           Set-ItemProperty -Path "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\VisualEffects" -Name "VisualFXSetting" -Value 2 -Force -ErrorAction SilentlyContinue
@@ -56,31 +86,24 @@ jobs:
           Add-LocalGroupMember -Group "Administrators" -Member "root"
           Add-LocalGroupMember -Group "Remote Desktop Users" -Member "root"
 
-          # Link D:\ inside C:\D_Drive so Root FileBrowser accesses both C:\ & D:\ seamlessly
-          if (Test-Path "D:\") {
-            cmd /c "mklink /J C:\D_Drive D:\" | Out-Null
-          }
-
           Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server' -Name "fDenyTSConnections" -Value 0 -Force
           Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp' -Name "UserAuthentication" -Value 1 -Force
           Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp' -Name "SecurityLayer" -Value 2 -Force
           netsh advfirewall firewall add rule name="RDP-3389" dir=in action=allow protocol=TCP localport=3389 | Out-Null
           netsh advfirewall firewall add rule name="Web-8080" dir=in action=allow protocol=TCP localport=8080 | Out-Null
-          netsh advfirewall firewall add rule name="FB-8081" dir=in action=allow protocol=TCP localport=8081 | Out-Null
           Restart-Service -Name TermService -Force
 
-          # 3. Clean Separate Parallel Downloads
+          # 3. Parallel Fast Downloads (Only Essential Tools - Super Fast!)
           Start-Job -ScriptBlock { curl.exe -fsSL --ssl-no-revoke --max-time 25 "https://pkgs.tailscale.com/stable/tailscale-setup-1.82.0-amd64.msi" -o "C:\rdp\tailscale.msi" } | Out-Null
           Start-Job -ScriptBlock { curl.exe -fsSL --ssl-no-revoke --max-time 25 "https://github.com/ekzhang/bore/releases/download/v0.5.1/bore-v0.5.1-x86_64-pc-windows-msvc.zip" -o "C:\rdp\bore.zip" } | Out-Null
           Start-Job -ScriptBlock { curl.exe -fsSL --ssl-no-revoke --max-time 25 "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe" -o "C:\rdp\cloudflared.exe" } | Out-Null
           Start-Job -ScriptBlock { curl.exe -fsSL --ssl-no-revoke --max-time 25 -A "Mozilla/5.0" "https://www.tightvnc.com/download/2.8.85/tightvnc-2.8.85-gpl-setup-64bit.msi" -o "C:\rdp\tvnc.msi" } | Out-Null
           Start-Job -ScriptBlock { curl.exe -fsSL --ssl-no-revoke --max-time 25 "https://github.com/novnc/noVNC/archive/refs/tags/v1.5.0.zip" -o "C:\rdp\novnc.zip" } | Out-Null
           Start-Job -ScriptBlock { curl.exe -fsSL --ssl-no-revoke --max-time 25 "https://github.com/rustdesk/rustdesk/releases/download/1.3.2/rustdesk-1.3.2-x86_64.exe" -o "C:\rdp\rustdesk.exe" } | Out-Null
-          Start-Job -ScriptBlock { curl.exe -fsSL --ssl-no-revoke --max-time 25 "https://github.com/filebrowser/filebrowser/releases/latest/download/windows-amd64-filebrowser.zip" -o "C:\rdp\filebrowser.zip" } | Out-Null
 
           Get-Job | Wait-Job -Timeout 28 | Remove-Job -Force
 
-          # 4. Install Tailscale, TightVNC (Zero-Pass + Loopback), Bore, noVNC & FileBrowser
+          # 4. Install Tailscale & TightVNC (Zero-Pass + Loopback Enabled)
           if ((Test-Path "C:\rdp\tailscale.msi") -and ((Get-Item "C:\rdp\tailscale.msi").Length -gt 1000000)) {
             Start-Process msiexec.exe -ArgumentList "/i `"C:\rdp\tailscale.msi`" /qn /norestart" -Wait
           }
@@ -101,13 +124,6 @@ jobs:
           if ((Test-Path "C:\rdp\novnc.zip") -and ((Get-Item "C:\rdp\novnc.zip").Length -gt 100000)) {
             Expand-Archive "C:\rdp\novnc.zip" -DestinationPath "C:\rdp" -Force
           }
-          if ((Test-Path "C:\rdp\filebrowser.zip") -and ((Get-Item "C:\rdp\filebrowser.zip").Length -gt 1000000)) {
-            Expand-Archive "C:\rdp\filebrowser.zip" -DestinationPath "C:\rdp" -Force
-            if (Test-Path "C:\rdp\filebrowser.exe") {
-              & "C:\rdp\filebrowser.exe" config init --auth.method=noauth -r "C:\" -a "0.0.0.0" -p 8081 -d "C:\rdp\fb.db" 2>$null
-              & "C:\rdp\filebrowser.exe" users add root Aziz@2006 --perm.admin -d "C:\rdp\fb.db" 2>$null
-            }
-          }
           python -m pip install -q --no-deps websockify 2>$null
 
           # 5. Connect Tailscale & Grab IP
@@ -127,10 +143,10 @@ jobs:
             }
           }
 
-          # 6. Install & Start RustDesk Service Detached with Fixed Password 'Aziz@2006'
+          # 6. Start RustDesk Detached
           if ((Test-Path "C:\rdp\rustdesk.exe") -and ((Get-Item "C:\rdp\rustdesk.exe").Length -gt 1000000)) {
-            Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = "C:\rdp\rustdesk.exe --install-service" } | Out-Null
-            Start-Sleep -Seconds 3
+            Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = "C:\rdp\rustdesk.exe" } | Out-Null
+            Start-Sleep -Seconds 2
             Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = "C:\rdp\rustdesk.exe --password $fixedPass" } | Out-Null
           }
 
@@ -144,14 +160,14 @@ jobs:
           } | ConvertTo-Json
           $creds | Out-File -FilePath "C:\rdp\creds.json" -Encoding UTF8
 
-      - name: 2. Launch 6-Link Control Center, Root FileBrowser & 3-Way Speed Monitor
+      - name: 2. Launch Unified Control Panel, Native Root File Manager & Bot
         shell: python
         env:
           PYTHONUTF8: "1"
           TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
           TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
         run: |
-          import os, sys, json, time, re, shutil, ctypes, socket, select, http.client, subprocess, threading, urllib.request, urllib.parse
+          import os, sys, json, time, re, shutil, ctypes, socket, select, zipfile, io, cgi, http.client, subprocess, threading, urllib.request, urllib.parse
           from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
           from datetime import datetime, timezone, timedelta
 
@@ -183,15 +199,14 @@ jobs:
           LAST_GOFILE = {}
           DASH_MSG_ID = None
           SUMMARY_WRITTEN = False
-          SESSION_EVENTS = [f"[{START_DT} BST] RDP Booted (root / Aziz@2006) in {BASE_CREDS['setup_sec']}s."]
+          SESSION_EVENTS = [f"[{START_DT} BST] Gaming-Mode RDP Booted (root / Aziz@2006) in {BASE_CREDS['setup_sec']}s."]
 
           LIVE_TUNNELS = {
               "ts_ip": BASE_CREDS.get("ts_ip", ""),
-              "bore_rdp": "",
               "pinggy_rdp": "",
-              "cf_panel": "",
-              "fb_cf": "",
-              "fb_bore": "",
+              "serveo_rdp": "",
+              "cf_url": "",
+              "bore_web": "",
               "rustdesk": ""
           }
 
@@ -229,7 +244,7 @@ jobs:
               return (
                   f"📅 *তারিখ ও সময়:* `{dt_str}`\n"
                   f"🚨 *ডেডলাইন অ্যালার্ট:* ৭ ডিসেম্বর ২০২৬-এর আর মাত্র *{days_left} দিন {hours_left} ঘণ্টা* বাকি! 💵💸\n"
-                  f"💰 *মিশন টার্গেট:* ১,০০,০০০+ টাকা তুলতেই হইবো — বিসমিল্লাহ বইলা ফুল স্পিডে কাজ চালাও! 🚀🔥🏆"
+                  f"💰 *মিশন টার্গেট:* ১,০০,০০০+ টাকা তুলতেই হইবো — বিসমিল্লাহ বইলা Gaming-Mode ফুল স্পিডে কাজ চালাও! 🚀🔥🏆"
               )
 
           DETACHED_WORKER = r'''
@@ -459,9 +474,10 @@ jobs:
               if chat_id and msg_id:
                   api("deleteMessage", {"chat_id": chat_id, "message_id": msg_id})
 
+          # Unified All-in-One Web Portal: Main Speed Panel (/) + Native Root File Manager (/files) + 1-Click noVNC (/vnc.html)
           WEB_HTML = """<!DOCTYPE html>
           <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-          <title>Aziz $100K Mission RDP & Root File Manager</title>
+          <title>Aziz $100K Mission — Gaming RDP & Root File Manager</title>
           <style>
             body{font-family:system-ui,sans-serif;background:#090d16;color:#f1f5f9;margin:0;padding:14px}
             .warn{background:linear-gradient(135deg,#7c2d12,#991b1b);border:1px solid #f59e0b;border-radius:12px;padding:14px;margin-bottom:14px;font-size:14px;line-height:1.5}
@@ -469,7 +485,6 @@ jobs:
             h2{margin:0 0 10px;color:#38bdf8;font-size:17px}
             .row{display:flex;justify-content:space-between;align-items:center;padding:6px 0;border-bottom:1px solid #334155;font-size:13px;gap:8px}
             code{background:#0f172a;padding:3px 7px;border-radius:6px;color:#4ade80;user-select:all;word-break:break-all}
-            a.lnk{color:#38bdf8;font-weight:700;word-break:break-all}
             .btn{display:inline-block;padding:10px 14px;border-radius:8px;text-decoration:none;font-weight:700;font-size:13px;border:none;cursor:pointer;margin:4px 4px 0 0}
             .btn-go{background:#10b981;color:#fff} .btn-fb{background:#f59e0b;color:#000} .btn-up{background:#3b82f6;color:#fff} .btn-no{background:#ef4444;color:#fff}
             .bar-bg{background:#0f172a;height:18px;border-radius:9px;overflow:hidden;margin:10px 0}
@@ -479,13 +494,11 @@ jobs:
           <div class="card">
             <h2>🚀 1-Click No-Pass Desktop & Root File Manager</h2>
             <a class="btn btn-go" href="/vnc.html?autoconnect=true&resize=scale">🖥 Open Desktop (1-Click, No Password)</a>
-            <a class="btn btn-fb" id="fb_btn1" href="#" target="_blank">📂 Open Root FileBrowser (Cloudflare)</a>
-            <a class="btn btn-fb" id="fb_btn2" href="#" target="_blank">💾 Backup Root FileBrowser (Bore)</a>
-            <div class="row"><span>Root FileBrowser (Primary):</span><a class="lnk" id="fb1_txt" href="#" target="_blank">Connecting...</a></div>
-            <div class="row"><span>Root FileBrowser (Backup):</span><a class="lnk" id="fb2_txt" href="#" target="_blank">Connecting...</a></div>
+            <a class="btn btn-fb" href="/files?path=C%3A%5C">📂 Open C:\ Root File Manager</a>
+            <a class="btn btn-fb" href="/files?path=D%3A%5C">💾 Open D:\ Drive File Manager</a>
             <div class="row"><span>1. Tailscale IP (6h):</span><code id="ts">...</code></div>
-            <div class="row"><span>2. Bore TCP (6h):</span><code id="bore">...</code></div>
-            <div class="row"><span>3. Pinggy TCP:</span><code id="pinggy">...</code></div>
+            <div class="row"><span>2. Pinggy TCP (Windows App):</span><code id="pinggy">...</code></div>
+            <div class="row"><span>3. Serveo TCP (Windows App):</span><code id="serveo">...</code></div>
             <div class="row"><span>4. RustDesk ID:</span><code id="rd">...</code></div>
             <div class="row"><span>User / Fixed Pass:</span><code>root / Aziz@2006</code></div>
           </div>
@@ -506,37 +519,159 @@ jobs:
               let r = await fetch('/api/status'); let d = await r.json();
               document.getElementById('deadline_box').innerHTML = d.deadline_html;
               document.getElementById('ts').innerText = d.tunnels.ts_ip || 'Connecting...';
-              document.getElementById('bore').innerText = d.tunnels.bore_rdp || 'Connecting...';
               document.getElementById('pinggy').innerText = d.tunnels.pinggy_rdp || 'Connecting...';
+              document.getElementById('serveo').innerText = d.tunnels.serveo_rdp || 'Connecting...';
               document.getElementById('rd').innerText = d.tunnels.rustdesk || 'Starting...';
-              let fb1 = d.tunnels.fb_cf || '';
-              let fb2 = d.tunnels.fb_bore ? ('http://' + d.tunnels.fb_bore) : '';
-              if(fb1){ document.getElementById('fb1_txt').innerText = fb1; document.getElementById('fb1_txt').href = fb1; document.getElementById('fb_btn1').href = fb1; }
-              if(fb2){ document.getElementById('fb2_txt').innerText = fb2; document.getElementById('fb2_txt').href = fb2; document.getElementById('fb_btn2').href = fb2; }
               let b = d.backup;
               document.getElementById('b_phase').innerText = b.phase + ' (' + b.index + '/' + b.total + ')';
               document.getElementById('b_file').innerText = b.current_file;
               document.getElementById('b_bar').style.width = b.percent + '%';
               document.getElementById('b_spd').innerText = b.speed_mbps + ' MB/s';
               document.getElementById('b_mb').innerText = b.sent_mb + ' / ' + b.total_mb + ' MB (' + b.percent + '%)';
-              if(b.link) document.getElementById('b_link_box').innerHTML = '🔗 <b>GoFile Link:</b> <a class="lnk" href="'+b.link+'" target="_blank">'+b.link+'</a>';
+              if(b.link) document.getElementById('b_link_box').innerHTML = '🔗 <b>GoFile Link:</b> <a style="color:#38bdf8" href="'+b.link+'" target="_blank">'+b.link+'</a>';
             }catch(e){}
           }
           setInterval(poll, 1200); poll();
           </script></body></html>"""
 
+          def render_file_manager_html(cur_path):
+              if not cur_path or not os.path.exists(cur_path):
+                  cur_path = "C:\\"
+              cur_path = os.path.abspath(cur_path)
+              parent = os.path.dirname(cur_path)
+              q_cur = urllib.parse.quote(cur_path)
+              q_par = urllib.parse.quote(parent)
+              rows_html = []
+              try:
+                  entries = sorted(os.listdir(cur_path), key=lambda x: (not os.path.isdir(os.path.join(cur_path, x)), x.lower()))
+                  for name in entries:
+                      full = os.path.join(cur_path, name)
+                      q_full = urllib.parse.quote(full)
+                      is_d = os.path.isdir(full)
+                      try:
+                          sz = "DIR" if is_d else f"{os.path.getsize(full)/(1024*1024):.2f} MB"
+                      except Exception:
+                          sz = "-"
+                      if is_d:
+                          rows_html.append(f"<tr><td>📁 <a href='/files?path={q_full}'>{name}</a></td><td>{sz}</td><td><a class='b b-z' href='/api/zip?path={q_full}'>ZIP</a> <a class='b b-d' href='/api/del?path={q_full}&back={q_cur}' onclick='return confirm(\"Delete?\")'>Del</a></td></tr>")
+                      else:
+                          rows_html.append(f"<tr><td>📄 {name}</td><td>{sz}</td><td><a class='b b-g' href='/api/dl?path={q_full}'>DL</a> <a class='b b-d' href='/api/del?path={q_full}&back={q_cur}' onclick='return confirm(\"Delete?\")'>Del</a></td></tr>")
+              except Exception as e:
+                  rows_html.append(f"<tr><td colspan='3'>Access Denied: {e}</td></tr>")
+
+              return f"""<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+              <title>Root File Manager - {cur_path}</title>
+              <style>
+                body{{font-family:system-ui,sans-serif;background:#090d16;color:#f1f5f9;margin:0;padding:12px}}
+                .top{{background:#1e293b;padding:12px;border-radius:10px;margin-bottom:12px}}
+                a{{color:#38bdf8;text-decoration:none;font-weight:600}}
+                .b{{padding:4px 8px;border-radius:5px;font-size:12px;color:#fff;margin-right:4px;display:inline-block}}
+                .b-g{{background:#10b981}} .b-z{{background:#3b82f6}} .b-d{{background:#ef4444}} .b-nav{{background:#f59e0b;color:#000;padding:7px 11px;margin:4px 4px 0 0}}
+                table{{width:100%;border-collapse:collapse;background:#1e293b;border-radius:10px;overflow:hidden;font-size:13px}}
+                td,th{{padding:9px;border-bottom:1px solid #334155;text-align:left;word-break:break-all}}
+                input[type=file]{{color:#fff;margin:6px 0}}
+              </style></head><body>
+              <div class="top">
+                <div><b>📂 Current Path:</b> <code>{cur_path}</code></div>
+                <div style="margin-top:8px">
+                  <a class="b b-nav" href="/">🏠 Home Panel</a>
+                  <a class="b b-nav" href="/files?path=C%3A%5C">💿 C:\</a>
+                  <a class="b b-nav" href="/files?path=D%3A%5C">💾 D:\</a>
+                  <a class="b b-nav" href="/files?path=C%3A%5CUsers%5Crunneradmin%5CDownloads">⬇️ Downloads</a>
+                  <a class="b b-nav" href="/files?path={q_par}">⬆️ Up</a>
+                </div>
+                <form action="/api/upload?path={q_cur}" method="post" enctype="multipart/form-data" style="margin-top:10px">
+                  <input type="file" name="files" multiple required>
+                  <button type="submit" class="b b-g" style="border:none;padding:8px 14px;cursor:pointer">⬆️ Upload Here</button>
+                </form>
+              </div>
+              <table><tr><th>Name</th><th>Size</th><th>Actions</th></tr>{''.join(rows_html)}</table>
+              </body></html>"""
+
           class UnifiedHandler(BaseHTTPRequestHandler):
               def log_message(self, *args):
                   pass
 
+              def do_POST(self):
+                  parsed = urllib.parse.urlparse(self.path)
+                  if parsed.path == "/api/upload":
+                      qs = urllib.parse.parse_qs(parsed.query)
+                      dest_dir = qs.get("path", ["C:\\"])[0]
+                      form = cgi.FieldStorage(fp=self.rfile, headers=self.headers, environ={"REQUEST_METHOD": "POST", "CONTENT_TYPE": self.headers["Content-Type"]})
+                      items = form["files"] if "files" in form else []
+                      if not isinstance(items, list):
+                          items = [items]
+                      for fitem in items:
+                          if fitem.filename:
+                              out_p = os.path.join(dest_dir, os.path.basename(fitem.filename))
+                              with open(out_p, "wb") as out_f:
+                                  shutil.copyfileobj(fitem.file, out_f)
+                      self.send_response(302)
+                      self.send_header("Location", f"/files?path={urllib.parse.quote(dest_dir)}")
+                      self.end_headers()
+                      return
+
               def do_GET(self):
-                  if self.path == "/" or self.path.startswith("/panel"):
+                  parsed = urllib.parse.urlparse(self.path)
+                  qs = urllib.parse.parse_qs(parsed.query)
+
+                  if parsed.path == "/" or parsed.path == "/panel":
                       self.send_response(200)
                       self.send_header("Content-Type", "text/html; charset=utf-8")
                       self.end_headers()
                       self.wfile.write(WEB_HTML.encode("utf-8"))
                       return
-                  if self.path == "/api/status":
+                  if parsed.path == "/files":
+                      p = qs.get("path", ["C:\\"])[0]
+                      html = render_file_manager_html(p)
+                      self.send_response(200)
+                      self.send_header("Content-Type", "text/html; charset=utf-8")
+                      self.end_headers()
+                      self.wfile.write(html.encode("utf-8"))
+                      return
+                  if parsed.path == "/api/dl":
+                      fp = qs.get("path", [""])[0]
+                      if os.path.isfile(fp):
+                          self.send_response(200)
+                          self.send_header("Content-Type", "application/octet-stream")
+                          self.send_header("Content-Disposition", f'attachment; filename="{os.path.basename(fp)}"')
+                          self.send_header("Content-Length", str(os.path.getsize(fp)))
+                          self.end_headers()
+                          with open(fp, "rb") as f:
+                              shutil.copyfileobj(f, self.wfile)
+                      else:
+                          self.send_response(404); self.end_headers()
+                      return
+                  if parsed.path == "/api/zip":
+                      dp = qs.get("path", [""])[0]
+                      if os.path.isdir(dp):
+                          buf = io.BytesIO()
+                          with zipfile.ZipFile(buf, "w", zipfile.ZIP_STORED) as zf:
+                              for r, _, fs in os.walk(dp):
+                                  for fn in fs:
+                                      full = os.path.join(r, fn)
+                                      zf.write(full, os.path.relpath(full, os.path.dirname(dp)))
+                          data = buf.getvalue()
+                          self.send_response(200)
+                          self.send_header("Content-Type", "application/zip")
+                          self.send_header("Content-Disposition", f'attachment; filename="{os.path.basename(dp)}.zip"')
+                          self.send_header("Content-Length", str(len(data)))
+                          self.end_headers()
+                          self.wfile.write(data)
+                      else:
+                          self.send_response(404); self.end_headers()
+                      return
+                  if parsed.path == "/api/del":
+                      tp = qs.get("path", [""])[0]
+                      bk = qs.get("back", ["C:\\"])[0]
+                      if os.path.exists(tp):
+                          if os.path.isdir(tp): shutil.rmtree(tp, ignore_errors=True)
+                          else: os.remove(tp)
+                      self.send_response(302)
+                      self.send_header("Location", f"/files?path={urllib.parse.quote(bk)}")
+                      self.end_headers()
+                      return
+                  if parsed.path == "/api/status":
                       try:
                           st = json.load(open("C:/rdp/backup_state.json", encoding="utf-8"))
                       except Exception:
@@ -548,11 +683,11 @@ jobs:
                       self.end_headers()
                       self.wfile.write(payload)
                       return
-                  if self.path == "/api/backup/start":
+                  if parsed.path == "/api/backup/start":
                       start_detached_backup("Web Panel Manual Backup")
                       self.send_response(200); self.end_headers(); self.wfile.write(b"OK")
                       return
-                  if self.path == "/api/backup/cancel":
+                  if parsed.path == "/api/backup/cancel":
                       cancel_backup()
                       self.send_response(200); self.end_headers(); self.wfile.write(b"CANCELLED")
                       return
@@ -596,54 +731,35 @@ jobs:
           threading.Thread(target=lambda: ThreadingHTTPServer(("0.0.0.0", 8080), UnifiedHandler).serve_forever(), daemon=True).start()
 
           def launch_all_tunnels():
+              # 1. Start noVNC (6080) & Single Unified Cloudflare Tunnel (8080 -> Panel + Root Files + No-Pass Desktop!)
               try:
                   if os.path.isdir("C:/rdp/noVNC-1.5.0"):
                       subprocess.Popen([sys.executable, "-m", "websockify", "--web", "C:/rdp/noVNC-1.5.0", "127.0.0.1:6080", "127.0.0.1:5900"], creationflags=0x08000000)
                   if os.path.isfile("C:/rdp/cloudflared.exe"):
-                      subprocess.Popen(["C:/rdp/cloudflared.exe", "tunnel", "--url", "http://127.0.0.1:8080", "--logfile", "C:/rdp/cf_panel.log"], creationflags=0x08000000)
+                      subprocess.Popen(["C:/rdp/cloudflared.exe", "tunnel", "--url", "http://127.0.0.1:8080", "--logfile", "C:/rdp/cf.log"], creationflags=0x08000000)
               except Exception:
                   pass
 
-              try:
-                  if os.path.isfile("C:/rdp/filebrowser.exe"):
-                      subprocess.Popen(
-                          ["C:/rdp/filebrowser.exe", "-r", "C:\\", "-a", "0.0.0.0", "-p", "8081", "-d", "C:/rdp/fb.db"],
-                          creationflags=0x08000000
-                      )
-                      if os.path.isfile("C:/rdp/cloudflared.exe"):
-                          subprocess.Popen(["C:/rdp/cloudflared.exe", "tunnel", "--url", "http://127.0.0.1:8081", "--logfile", "C:/rdp/cf_fb.log"], creationflags=0x08000000)
-              except Exception:
-                  pass
-
-              def bore_rdp_worker():
+              # 2. Bore.pub Backup Tunnel for Unified Web Portal (8080)
+              def bore_web_worker():
                   while (time.time() - START_TS) / 60 < MAX_MINS:
                       try:
                           if os.path.isfile("C:/rdp/bore.exe"):
-                              with open("C:/rdp/bore_rdp.log", "w", encoding="utf-8") as bf:
-                                  p = subprocess.Popen(["C:/rdp/bore.exe", "local", "3389", "--to", "bore.pub"], stdout=bf, stderr=subprocess.STDOUT, creationflags=0x08000000)
+                              with open("C:/rdp/bore_web.log", "w", encoding="utf-8") as bf:
+                                  p = subprocess.Popen(["C:/rdp/bore.exe", "local", "8080", "--to", "bore.pub"], stdout=bf, stderr=subprocess.STDOUT, creationflags=0x08000000)
                                   p.wait()
                       except Exception:
                           pass
                       time.sleep(3)
 
-              def bore_fb_worker():
-                  while (time.time() - START_TS) / 60 < MAX_MINS:
-                      try:
-                          if os.path.isfile("C:/rdp/bore.exe"):
-                              with open("C:/rdp/bore_fb.log", "w", encoding="utf-8") as bf2:
-                                  p = subprocess.Popen(["C:/rdp/bore.exe", "local", "8081", "--to", "bore.pub"], stdout=bf2, stderr=subprocess.STDOUT, creationflags=0x08000000)
-                                  p.wait()
-                      except Exception:
-                          pass
-                      time.sleep(3)
-
+              # 3. Pinggy TCP Loop for Windows App (3389) — Without BatchMode so it connects in 2s!
               def pinggy_worker():
                   while (time.time() - START_TS) / 60 < MAX_MINS:
                       try:
                           with open("C:/rdp/pinggy.log", "w", encoding="utf-8") as pf:
                               p = subprocess.Popen(
-                                  ["ssh.exe", "-tt", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=NUL", "-o", "ServerAliveInterval=25", "-p", "443", "-R0:127.0.0.1:3389", "tcp@a.pinggy.io"],
-                                  stdout=pf, stderr=subprocess.STDOUT, creationflags=0x08000000
+                                  ["ssh.exe", "-T", "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=NUL", "-o", "ServerAliveInterval=25", "-p", "443", "-R0:127.0.0.1:3389", "tcp@a.pinggy.io"],
+                                  stdin=subprocess.DEVNULL, stdout=pf, stderr=subprocess.STDOUT, creationflags=0x08000000
                               )
                               t0 = time.time()
                               while p.poll() is None and (time.time() - t0) < 3300:
@@ -653,9 +769,23 @@ jobs:
                           pass
                       time.sleep(2)
 
-              threading.Thread(target=bore_rdp_worker, daemon=True).start()
-              threading.Thread(target=bore_fb_worker, daemon=True).start()
+              # 4. Serveo.net Unlimited 6h TCP Loop for Windows App (3389)
+              def serveo_worker():
+                  while (time.time() - START_TS) / 60 < MAX_MINS:
+                      try:
+                          with open("C:/rdp/serveo.log", "w", encoding="utf-8") as sf:
+                              p = subprocess.Popen(
+                                  ["ssh.exe", "-T", "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=NUL", "-o", "ServerAliveInterval=25", "-R", "0:127.0.0.1:3389", "serveo.net"],
+                                  stdin=subprocess.DEVNULL, stdout=sf, stderr=subprocess.STDOUT, creationflags=0x08000000
+                              )
+                              p.wait()
+                      except Exception:
+                          pass
+                      time.sleep(3)
+
+              threading.Thread(target=bore_web_worker, daemon=True).start()
               threading.Thread(target=pinggy_worker, daemon=True).start()
+              threading.Thread(target=serveo_worker, daemon=True).start()
 
           launch_all_tunnels()
 
@@ -668,17 +798,17 @@ jobs:
                   except Exception:
                       pass
 
-              if os.path.exists("C:/rdp/bore_rdp.log"):
-                  raw = re.sub(r"\x1b\[[0-9;]*m", "", open("C:/rdp/bore_rdp.log", errors="ignore").read())
-                  m = re.findall(r"(bore\.pub:[0-9]+)", raw)
+              if os.path.exists("C:/rdp/cf.log"):
+                  raw = open("C:/rdp/cf.log", errors="ignore").read()
+                  m = re.findall(r"(https://[a-zA-Z0-9-]+\.trycloudflare\.com)", raw)
                   if m:
-                      LIVE_TUNNELS["bore_rdp"] = m[-1]
+                      LIVE_TUNNELS["cf_url"] = m[-1]
 
-              if os.path.exists("C:/rdp/bore_fb.log"):
-                  raw = re.sub(r"\x1b\[[0-9;]*m", "", open("C:/rdp/bore_fb.log", errors="ignore").read())
+              if os.path.exists("C:/rdp/bore_web.log"):
+                  raw = re.sub(r"\x1b\[[0-9;]*m", "", open("C:/rdp/bore_web.log", errors="ignore").read())
                   m = re.findall(r"(bore\.pub:[0-9]+)", raw)
                   if m:
-                      LIVE_TUNNELS["fb_bore"] = m[-1]
+                      LIVE_TUNNELS["bore_web"] = m[-1]
 
               if os.path.exists("C:/rdp/pinggy.log"):
                   raw = re.sub(r"\x1b\[[0-9;]*m", "", open("C:/rdp/pinggy.log", errors="ignore").read())
@@ -686,24 +816,17 @@ jobs:
                   if m:
                       LIVE_TUNNELS["pinggy_rdp"] = m[-1]
 
-              if os.path.exists("C:/rdp/cf_panel.log"):
-                  raw = open("C:/rdp/cf_panel.log", errors="ignore").read()
-                  m = re.findall(r"(https://[a-zA-Z0-9-]+\.trycloudflare\.com)", raw)
+              if os.path.exists("C:/rdp/serveo.log"):
+                  raw = re.sub(r"\x1b\[[0-9;]*m", "", open("C:/rdp/serveo.log", errors="ignore").read())
+                  m = re.findall(r"(serveo\.net:[0-9]+)", raw)
                   if m:
-                      LIVE_TUNNELS["cf_panel"] = m[-1]
-
-              if os.path.exists("C:/rdp/cf_fb.log"):
-                  raw = open("C:/rdp/cf_fb.log", errors="ignore").read()
-                  m = re.findall(r"(https://[a-zA-Z0-9-]+\.trycloudflare\.com)", raw)
-                  if m:
-                      LIVE_TUNNELS["fb_cf"] = m[-1]
+                      LIVE_TUNNELS["serveo_rdp"] = m[-1]
 
               if not LIVE_TUNNELS["rustdesk"]:
                   roots = [
-                      r"C:\Windows\ServiceProfiles\LocalService\AppData\Roaming\RustDesk\config",
-                      r"C:\Windows\System32\config\systemprofile\AppData\Roaming\RustDesk\config",
                       os.path.expandvars(r"%APPDATA%\RustDesk\config"),
-                      r"C:\Users\runneradmin\AppData\Roaming\RustDesk\config"
+                      r"C:\Users\runneradmin\AppData\Roaming\RustDesk\config",
+                      r"C:\Windows\ServiceProfiles\LocalService\AppData\Roaming\RustDesk\config"
                   ]
                   for d in roots:
                       for fn in ("RustDesk.toml", "RustDesk2.toml"):
@@ -761,35 +884,36 @@ jobs:
           def dashboard_text():
               sync_all_tunnels()
               rem = max(0, int(MAX_MINS - (time.time() - START_TS) / 60))
+              cf = LIVE_TUNNELS["cf_url"]
+              bw = LIVE_TUNNELS["bore_web"]
+              panel_cf = cf if cf else "⏳ Generating..."
+              fb_cf = f"{cf}/files?path=C%3A%5C" if cf else "⏳ Generating..."
+              fb_bore = f"http://{bw}/files?path=C%3A%5C" if bw else "⏳ Connecting..."
+              vnc_cf = f"{cf}/vnc.html?autoconnect=true&resize=scale" if cf else "⏳ Generating..."
               ts_s = LIVE_TUNNELS["ts_ip"] or "⏳ Connecting..."
-              bore_s = LIVE_TUNNELS["bore_rdp"] or "⏳ Connecting..."
               ping_s = LIVE_TUNNELS["pinggy_rdp"] or "⏳ Connecting..."
-              cf_p = LIVE_TUNNELS["cf_panel"]
-              panel_url = cf_p if cf_p else "⏳ Generating..."
-              vnc_url = f"{cf_p}/vnc.html?autoconnect=true&resize=scale" if cf_p else "⏳ Generating..."
-              fb_cf = LIVE_TUNNELS["fb_cf"] or "⏳ Generating..."
-              fb_bore = f"http://{LIVE_TUNNELS['fb_bore']}" if LIVE_TUNNELS["fb_bore"] else "⏳ Connecting..."
-              rd_s = LIVE_TUNNELS["rustdesk"] or "⏳ Starting..."
+              srv_s = LIVE_TUNNELS["serveo_rdp"] or "⏳ Connecting..."
+              rd_s = LIVE_TUNNELS["rustdesk"] or "⏳ Active on Desktop"
 
               return (
-                  f"💵🏆 *AZIZ $100K MISSION — WINDOWS RDP CENTER* 🚀\n"
+                  f"💵🏆 *AZIZ $100K MISSION — GAMING-MODE RDP* 🚀\n"
                   f"━━━━━━━━━━━━━━━━━━━━\n"
                   f"{get_deadline_banner()}\n"
                   f"━━━━━━━━━━━━━━━━━━━━\n"
-                  f"🟢 *Status:* `ONLINE ({BASE_CREDS['setup_sec']}s)` | ⏳ *Session Left:* `{rem}m`\n"
-                  f"👤 *Username:* `root` | 🔑 *Fixed Pass:* `Aziz@2006`\n"
+                  f"⚡ *Mode:* `GAMING + ULTIMATE POWER` | ⏳ *Left:* `{rem}m`\n"
+                  f"👤 *User:* `root` | 🔑 *Fixed Pass:* `Aziz@2006`\n"
                   f"━━━━━━━━━━━━━━━━━━━━\n"
-                  f"📂 *1. Root Online File Manager (Upload/Download Like Kaggle):*\n"
+                  f"📂 *1. Root Online File Manager (C:\\ & D:\\ — No Password):*\n"
                   f"• Primary (Cloudflare) : {fb_cf}\n"
                   f"• Backup (Bore.pub)    : {fb_bore}\n\n"
                   f"🖥 *2. 1-Click No-Pass Desktop & Web Speed Panel:*\n"
-                  f"• Direct Desktop (No Pass) : {vnc_url}\n"
-                  f"• Main Web & Speed Panel   : {panel_url}\n\n"
+                  f"• Direct Desktop (No Pass) : {vnc_cf}\n"
+                  f"• Main Web & Speed Panel   : {panel_cf}\n\n"
                   f"📡 *3. Windows App (3 Direct TCP Links — Pass: Aziz@2006):*\n"
                   f"• Tailscale (6h) : `{ts_s}`\n"
-                  f"• Bore TCP (6h)  : `{bore_s}`\n"
-                  f"• Pinggy TCP     : `{ping_s}`\n\n"
-                  f"🆔 *4. RustDesk Mobile:* `{rd_s}` (Pass: `Aziz@2006`)\n"
+                  f"• Pinggy TCP     : `{ping_s}`\n"
+                  f"• Serveo (6h)    : `{srv_s}`\n\n"
+                  f"🆔 *4. RustDesk:* `{rd_s}` (Pass: `Aziz@2006`)\n"
                   f"━━━━━━━━━━━━━━━━━━━━\n"
                   f"💸 _সব বাটন এই একটি মেসেজেই আপডেট হবে — চ্যাটে কোনো জঞ্জাল জমবে না!_"
               )
@@ -802,7 +926,7 @@ jobs:
                   f"━━━━━━━━━━━━━━━━━━━━\n"
                   f"🔥 *বড় ভাইয়ের কড়া রিমাইন্ডার:*\n"
                   f"• হাতে সময় একদম কম—আলসেমি ঝেড়ে ফেলে *আউজুবিল্লাহি মিনাশ শাইতানির রাজিম* পড়ো!\n"
-                  f"• সব টুলস, আনলিমিটেড ৬ ঘণ্টার RDP (`root` / `Aziz@2006`), পাসওয়ার্ড ছাড়া ১-ক্লিক ডেস্কটপ আর Root File Manager রেডি!\n"
+                  f"• পিসি এখন **Ultimate Gaming Mode**-এ সর্বোচ্চ পাওয়ারে চলছে (`root` / `Aziz@2006`), পাসওয়ার্ড ছাড়া ১-ক্লিক ডেস্কটপ আর Root File Manager রেডি!\n"
                   f"• আজকেই টাকা তোলার কাজে ঝাঁপিয়ে পড়ো — PC কিনে হালাল বিজনেসে শিফট করতেই হবে! 🏆🚀💲\n"
                   f"━━━━━━━━━━━━━━━━━━━━\n"
                   f"👇 নিচের *Refresh Live Panel* বা যেকোনো বাটনে চাপ দিয়ে কাজ শুরু করো:"
@@ -814,23 +938,24 @@ jobs:
               if SUMMARY_WRITTEN:
                   return
               sum_file = os.environ.get("GITHUB_STEP_SUMMARY", "")
-              cf_p = LIVE_TUNNELS["cf_panel"]
-              vnc_url = f"{cf_p}/vnc.html?autoconnect=true&resize=scale" if cf_p else "Pending"
-              fb_bore = f"http://{LIVE_TUNNELS['fb_bore']}" if LIVE_TUNNELS["fb_bore"] else "Pending"
+              cf = LIVE_TUNNELS["cf_url"]
+              bw = LIVE_TUNNELS["bore_web"]
+              fb_cf = f"{cf}/files?path=C%3A%5C" if cf else "Pending"
+              fb_bore = f"http://{bw}/files?path=C%3A%5C" if bw else "Pending"
+              vnc_cf = f"{cf}/vnc.html?autoconnect=true&resize=scale" if cf else "Pending"
               banner_clean = get_deadline_banner().replace("*", "").replace("`", "")
               md = (
-                  "## 💵🚀 AZIZ $100K MISSION — WINDOWS RDP & ROOT FILE MANAGER\n\n"
+                  "## 💵🚀 AZIZ $100K MISSION — GAMING-MODE RDP & ROOT FILE MANAGER\n\n"
                   f"> {banner_clean.replace(chr(10), '  ' + chr(10) + '> ')}\n\n"
                   "| Service / Access Method | Live Link / Address | Username | Password |\n"
                   "| :--- | :--- | :--- | :--- |\n"
-                  f"| **1. Root FileBrowser (Cloudflare Primary)** | {LIVE_TUNNELS['fb_cf']} | — | **No Password (Direct)** |\n"
-                  f"| **2. Root FileBrowser (Bore Backup)** | {fb_bore} | — | **No Password (Direct)** |\n"
-                  f"| **3. 1-Click Browser Desktop (noVNC)** | {vnc_url} | `root` | **No Password (Direct)** |\n"
-                  f"| **4. Main Web & Live Speed Panel** | {cf_p} | `root` | `Aziz@2006` |\n"
+                  f"| **1. Root File Manager (Cloudflare Primary)** | {fb_cf} | — | **No Password (Direct)** |\n"
+                  f"| **2. Root File Manager (Bore Backup)** | {fb_bore} | — | **No Password (Direct)** |\n"
+                  f"| **3. 1-Click Browser Desktop (noVNC)** | {vnc_cf} | `root` | **No Password (Direct)** |\n"
+                  f"| **4. Main Web & Live Speed Panel** | {cf} | `root` | `Aziz@2006` |\n"
                   f"| **5. Windows App (Tailscale 6h)** | `{LIVE_TUNNELS['ts_ip']}` | `root` | `Aziz@2006` |\n"
-                  f"| **6. Windows App (Bore TCP 6h)** | `{LIVE_TUNNELS['bore_rdp']}` | `root` | `Aziz@2006` |\n"
-                  f"| **7. Windows App (Pinggy TCP)** | `{LIVE_TUNNELS['pinggy_rdp']}` | `root` | `Aziz@2006` |\n"
-                  f"| **8. RustDesk Mobile** | `{LIVE_TUNNELS['rustdesk']}` | — | `Aziz@2006` |\n"
+                  f"| **6. Windows App (Pinggy TCP)** | `{LIVE_TUNNELS['pinggy_rdp']}` | `root` | `Aziz@2006` |\n"
+                  f"| **7. Windows App (Serveo 6h)** | `{LIVE_TUNNELS['serveo_rdp']}` | `root` | `Aziz@2006` |\n"
               )
               try:
                   print("\n" + md + "\n", flush=True)
@@ -970,9 +1095,11 @@ jobs:
               now_str = datetime.now(BD_TZ).strftime("%Y-%m-%d %I:%M:%S %p")
               up_mins = int((time.time() - START_TS) / 60)
               rem_mins = max(0, MAX_MINS - up_mins)
-              cf_p = LIVE_TUNNELS["cf_panel"]
-              vnc_url = f"{cf_p}/vnc.html?autoconnect=true&resize=scale" if cf_p else "N/A"
-              fb_bore = f"http://{LIVE_TUNNELS['fb_bore']}" if LIVE_TUNNELS["fb_bore"] else "N/A"
+              cf = LIVE_TUNNELS["cf_url"]
+              bw = LIVE_TUNNELS["bore_web"]
+              fb_cf = f"{cf}/files?path=C%3A%5C" if cf else "N/A"
+              fb_bore = f"http://{bw}/files?path=C%3A%5C" if bw else "N/A"
+              vnc_cf = f"{cf}/vnc.html?autoconnect=true&resize=scale" if cf else "N/A"
 
               r1 = (
                   "============================================================\n"
@@ -984,14 +1111,13 @@ jobs:
                   f"Total Uptime     : {up_mins} Minutes (Remaining: {rem_mins} Mins)\n"
                   "------------------------------------------------------------\n"
                   "ALL REMOTE LINKS & CREDENTIALS:\n"
-                  f"  1. Root FB (CF)  : {LIVE_TUNNELS['fb_cf']} (No Password)\n"
-                  f"  2. Root FB (Bore): {fb_bore} (No Password)\n"
-                  f"  3. 1-Click VNC   : {vnc_url} (No Password)\n"
-                  f"  4. Web Panel     : {cf_p}\n"
+                  f"  1. Root Files CF : {fb_cf} (No Password)\n"
+                  f"  2. Root Files BR : {fb_bore} (No Password)\n"
+                  f"  3. 1-Click VNC   : {vnc_cf} (No Password)\n"
+                  f"  4. Web Panel     : {cf}\n"
                   f"  5. Tailscale IP  : {LIVE_TUNNELS['ts_ip']}\n"
-                  f"  6. Bore RDP TCP  : {LIVE_TUNNELS['bore_rdp']}\n"
-                  f"  7. Pinggy TCP    : {LIVE_TUNNELS['pinggy_rdp']}\n"
-                  f"  8. RustDesk ID   : {LIVE_TUNNELS['rustdesk']}\n"
+                  f"  6. Pinggy TCP    : {LIVE_TUNNELS['pinggy_rdp']}\n"
+                  f"  7. Serveo TCP    : {LIVE_TUNNELS['serveo_rdp']}\n"
                   "  Username         : root\n"
                   "  Fixed Password   : Aziz@2006\n"
                   "------------------------------------------------------------\n"
@@ -1094,7 +1220,7 @@ jobs:
           for _ in range(6):
               time.sleep(1)
               sync_all_tunnels()
-              if LIVE_TUNNELS["bore_rdp"] and LIVE_TUNNELS["cf_panel"] and LIVE_TUNNELS["fb_cf"]:
+              if LIVE_TUNNELS["cf_url"] and LIVE_TUNNELS["bore_web"]:
                   break
 
           write_github_summary()
@@ -1118,7 +1244,7 @@ jobs:
                   sync_all_tunnels()
                   if LIVE_TUNNELS != last_snapshot:
                       last_snapshot = dict(LIVE_TUNNELS)
-                      if not SUMMARY_WRITTEN and LIVE_TUNNELS["cf_panel"] and LIVE_TUNNELS["fb_cf"]:
+                      if not SUMMARY_WRITTEN and LIVE_TUNNELS["cf_url"]:
                           write_github_summary()
                       if ADMIN_ID and DASH_MSG_ID:
                           render_screen(ADMIN_ID, DASH_MSG_ID, dashboard_text(), main_menu())
@@ -1183,7 +1309,7 @@ jobs:
                               f"━━━━━━━━━━━━━━━━━━━━\n"
                               f"⏱ চলেছে: `{elapsed_m} মিনিট` | বাকি: `{rem_m} মিনিট`\n"
                               f"💽 C: Free: `{c_free:.1f} GB` | D: Free: `{d_free:.1f} GB`\n"
-                              f"👤 User: `root` | Pass: `Aziz@2006`\n"
+                              f"⚡ Mode: `ULTIMATE GAMING` | User: `root`\n"
                               f"🖥 Active Apps:\n`{apps_str}`"
                           )
                           render_screen(cid, mid, st, main_menu())
