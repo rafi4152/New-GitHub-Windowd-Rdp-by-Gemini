@@ -1,121 +1,203 @@
-name: Ultra-Fast 3-in-1 Windows RDP (Zero Key)
+name: Turbo 40s Windows RDP (3-in-1 + Auto 7z Backup)
 
 on:
   workflow_dispatch:
 
 jobs:
-  ultra-rdp:
+  turbo-rdp:
     runs-on: windows-latest
     timeout-minutes: 356
 
     steps:
-      - name: 1. Zero-Latency Performance & Security Hardening
+      - name: 1. Ultra-Fast Setup (<45s) & 2G Low-Latency Tuning
         run: |
-          # Disable Windows Defender Real-Time Monitoring (Cuts CPU/Disk lag by 60%)
-          Set-MpPreference -DisableRealtimeMonitoring $true -ErrorAction SilentlyContinue
+          $ErrorActionPreference = "SilentlyContinue"
+          $sw = [System.Diagnostics.Stopwatch]::StartNew()
+          New-Item -ItemType Directory -Path "C:\rdp" -Force | Out-Null
 
-          # Set High Performance Power Plan
+          # 1. Maximum CPU, Disk & Network Boost (Zero Hang/Lag)
+          Set-MpPreference -DisableRealtimeMonitoring $true
           powercfg /setactive 8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c
+          netsh int tcp set global autotuninglevel=normal | Out-Null
+          netsh int tcp set global rss=enabled | Out-Null
+          Get-NetAdapter | ForEach-Object {
+            Set-ItemProperty -Path "HKLM:\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces\$($_.InterfaceGuid)" -Name "TcpAckFrequency" -Value 1 -Type DWord -Force
+            Set-ItemProperty -Path "HKLM:\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces\$($_.InterfaceGuid)" -Name "TCPNoDelay" -Value 1 -Type DWord -Force
+          }
 
-          # Disable Visual Animations for Crisp Mobile Streaming
-          Set-ItemProperty -Path "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\VisualEffects" -Name "VisualFXSetting" -Value 2 -Force -ErrorAction SilentlyContinue
+          # 2. 2G Bandwidth Saver + Crisp Resolution Registry Tuning
+          Set-ItemProperty -Path "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\VisualEffects" -Name "VisualFXSetting" -Value 2 -Force
+          Set-ItemProperty -Path "HKCU:\Control Panel\Desktop" -Name "FontSmoothing" -Value "2" -Force
+          Set-ItemProperty -Path "HKCU:\Control Panel\Desktop" -Name "UserPreferencesMask" -Value ([byte[]](0x90,0x12,0x03,0x80,0x10,0x00,0x00,0x00)) -Force
+          $rdpReg = "HKLM:\SOFTWARE\Policies\Microsoft\Windows NT\Terminal Services"
+          New-Item -Path $rdpReg -Force | Out-Null
+          Set-ItemProperty -Path $rdpReg -Name "MaxCompressionLevel" -Value 2 -Type DWord -Force
+          Set-ItemProperty -Path $rdpReg -Name "fEnableVirtualizedGraphics" -Value 1 -Type DWord -Force
+          Set-ItemProperty -Path $rdpReg -Name "AVC444ModePreferred" -Value 1 -Type DWord -Force
 
-          # Network TCP Low-Latency Optimization
-          netsh int tcp set global autotuninglevel=normal
-          netsh int tcp set global rss=enabled
-
-          # Enable Secure Native RDP with NLA & TLS Encryption
-          Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server' -Name "fDenyTSConnections" -Value 0 -Force
-          Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp' -Name "UserAuthentication" -Value 1 -Force
-          Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp' -Name "SecurityLayer" -Value 2 -Force
-
-          # Open Firewall Ports for RDP (3389) & VNC (5900/6080)
-          netsh advfirewall firewall add rule name="Secure-RDP" dir=in action=allow protocol=TCP localport=3389
-          netsh advfirewall firewall add rule name="noVNC-Web" dir=in action=allow protocol=TCP localport=6080
-          Restart-Service -Name TermService -Force
-
-      - name: 2. Create Admin User with Strong Password
-        run: |
-          $chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789@#%!'
-          $pass = -join ((1..16) | ForEach-Object { $chars[(Get-Random -Maximum $chars.Length)] })
-          $securePass = ConvertTo-SecureString $pass -AsPlainText -Force
-
-          New-LocalUser -Name "AzizAdmin" -Password $securePass -AccountNeverExpires
+          # 3. Create Admin User (AzizAdmin) & Enable Encrypted RDP
+          $chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789@#%'
+          $pass = -join ((1..14) | ForEach-Object { $chars[(Get-Random -Maximum $chars.Length)] })
+          $secPass = ConvertTo-SecureString $pass -AsPlainText -Force
+          New-LocalUser -Name "AzizAdmin" -Password $secPass -AccountNeverExpires | Out-Null
           Add-LocalGroupMember -Group "Administrators" -Member "AzizAdmin"
           Add-LocalGroupMember -Group "Remote Desktop Users" -Member "AzizAdmin"
 
-          echo "RDP_USER=AzizAdmin" >> $env:GITHUB_ENV
+          Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server' -Name "fDenyTSConnections" -Value 0 -Force
+          Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp' -Name "UserAuthentication" -Value 1 -Force
+          Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp' -Name "SecurityLayer" -Value 2 -Force
+          netsh advfirewall firewall add rule name="RDP-3389" dir=in action=allow protocol=TCP localport=3389 | Out-Null
+          netsh advfirewall firewall add rule name="VNC-6080" dir=in action=allow protocol=TCP localport=6080 | Out-Null
+          Restart-Service -Name TermService -Force
+
+          # 4. Parallel High-Speed Downloads (All at Once)
+          $jobs = @(
+            Start-Job { curl.exe -sL "https://github.com/ekzhang/bore/releases/download/v0.5.1/bore-v0.5.1-x86_64-pc-windows-msvc.zip" -o "C:\rdp\bore.zip" },
+            Start-Job { curl.exe -sL "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe" -o "C:\rdp\cloudflared.exe" },
+            Start-Job { curl.exe -sL "https://www.tightvnc.com/download/2.8.85/tightvnc-2.8.85-gpl-setup-64bit.msi" -o "C:\rdp\tvnc.msi" },
+            Start-Job { curl.exe -sL "https://github.com/novnc/noVNC/archive/refs/tags/v1.5.0.zip" -o "C:\rdp\novnc.zip" },
+            Start-Job { curl.exe -sL "https://github.com/rustdesk/rustdesk/releases/download/1.3.2/rustdesk-1.3.2-x86_64.exe" -o "C:\rdp\rustdesk.exe" }
+          )
+          $jobs | Wait-Job | Remove-Job
+
+          # 5. Fast Extract & Non-Blocking Tunnel Launch
+          Expand-Archive "C:\rdp\bore.zip" -DestinationPath "C:\rdp" -Force
+          Expand-Archive "C:\rdp\novnc.zip" -DestinationPath "C:\rdp" -Force
+          Start-Process msiexec.exe -ArgumentList "/i C:\rdp\tvnc.msi /quiet /norestart ADDLOCAL=Server SERVER_REGISTER_AS_SERVICE=1 SERVER_ADD_FIREWALL_EXCEPTION=1 SET_RUNCONTROLINTERFACE=0 SET_USEVNCAUTHENTICATION=1 VALUE_OF_USEVNCAUTHENTICATION=1 SET_PASSWORD=1 VALUE_OF_PASSWORD=$($pass.Substring(0,8))" -Wait
+          python -m pip install -q --no-deps websockify
+
+          # Unlimited TCP Tunnel (bore.pub -> Windows App)
+          Start-Process powershell -ArgumentList "-NoProfile -Command `"while(`$true){ C:\rdp\bore.exe local 3389 --to bore.pub > C:\rdp\bore.log 2>&1; Start-Sleep -Seconds 2 }`"" -WindowStyle Hidden
+
+          # Browser noVNC + Cloudflare Quick Tunnel
+          Start-Process python -ArgumentList "-m websockify --web C:\rdp\noVNC-1.5.0 6080 localhost:5900" -WindowStyle Hidden
+          Start-Process "C:\rdp\cloudflared.exe" -ArgumentList "tunnel --url http://localhost:6080 --logfile C:\rdp\cf.log" -WindowStyle Hidden
+
+          # RustDesk Background Launch
+          Start-Process "C:\rdp\rustdesk.exe" -ArgumentList "--password `"$pass`"" -WindowStyle Hidden
+          Start-Sleep -Seconds 4
+
+          # Strip ANSI Colors & Parse Clean Addresses
+          $boreRaw = (Get-Content "C:\rdp\bore.log" -Raw) -replace '\x1b\[[0-9;]*m',''
+          $borePort = ([regex]::Match($boreRaw, 'bore\.pub:([0-9]+)')).Groups[1].Value
+          $cfRaw = Get-Content "C:\rdp\cf.log" -Raw
+          $cfUrl = ([regex]::Match($cfRaw, 'https://[a-zA-Z0-9-]+\.trycloudflare\.com')).Value
+          $rdId = (& "C:\rdp\rustdesk.exe" --get-id | Out-String).Trim()
+          if (-not $rdId) {
+            $toml = Get-Content "$env:APPDATA\RustDesk\config\RustDesk.toml" -Raw
+            $rdId = ([regex]::Match($toml, "id\s*=\s*'([^']+)'")).Groups[1].Value
+          }
+          $elapsed = [math]::Round($sw.Elapsed.TotalSeconds)
+
           echo "RDP_PASS=$pass" >> $env:GITHUB_ENV
-
-      - name: 3. Setup RustDesk + noVNC + Native RDP Tunnels (Zero Key)
-        run: |
-          New-Item -ItemType Directory -Path "C:\rdp_tools" -Force | Out-Null
-          cd C:\rdp_tools
-
-          # --- A. Setup RustDesk (Latest Official GitHub Release) ---
-          Write-Host "Installing RustDesk..."
-          $rdRelease = Invoke-RestMethod -Uri "https://api.github.com/repos/rustdesk/rustdesk/releases/latest"
-          $rdAsset = $rdRelease.assets | Where-Object { $_.name -like "*x86_64.exe" -and $_.name -notlike "*sciter*" } | Select-Object -First 1
-          Invoke-WebRequest -Uri $rdAsset.browser_download_url -OutFile "C:\rdp_tools\rustdesk.exe"
-          Start-Process "C:\rdp_tools\rustdesk.exe" -ArgumentList "--silent-install" -Wait
-          Start-Sleep -Seconds 5
-          $rdExe = "$env:ProgramFiles\RustDesk\rustdesk.exe"
-          if (-not (Test-Path $rdExe)) { $rdExe = "C:\rdp_tools\rustdesk.exe" }
-          & $rdExe --password "$env:RDP_PASS"
-          Start-Sleep -Seconds 3
-          $rdID = (& $rdExe --get-id | Out-String).Trim()
-          echo "RUSTDESK_ID=$rdID" >> $env:GITHUB_ENV
-
-          # --- B. Setup TightVNC + noVNC + Cloudflare Quick Tunnel ---
-          Write-Host "Installing TightVNC & noVNC..."
-          Invoke-WebRequest -Uri "https://www.tightvnc.com/download/2.8.85/tightvnc-2.8.85-gpl-setup-64bit.msi" -OutFile "C:\rdp_tools\tvnc.msi"
-          Start-Process msiexec.exe -ArgumentList "/i C:\rdp_tools\tvnc.msi /quiet /norestart ADDLOCAL=Server SERVER_REGISTER_AS_SERVICE=1 SERVER_ADD_FIREWALL_EXCEPTION=1 SERVER_ALLOW_SAS=1 SET_USEVNCAUTHENTICATION=1 VALUE_OF_USEVNCAUTHENTICATION=1 SET_PASSWORD=1 VALUE_OF_PASSWORD=$($env:RDP_PASS.Substring(0,8))" -Wait
-
-          python -m pip install -q websockify
-          Invoke-WebRequest -Uri "https://github.com/novnc/noVNC/archive/refs/tags/v1.5.0.zip" -OutFile "C:\rdp_tools\novnc.zip"
-          Expand-Archive -Path "C:\rdp_tools\novnc.zip" -DestinationPath "C:\rdp_tools" -Force
-          Start-Process python -ArgumentList "-m websockify --web C:\rdp_tools\noVNC-1.5.0 6080 localhost:5900" -WindowStyle Hidden
-
-          Invoke-WebRequest -Uri "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe" -OutFile "C:\rdp_tools\cloudflared.exe"
-          Start-Process "C:\rdp_tools\cloudflared.exe" -ArgumentList "tunnel --url http://localhost:6080 --logfile C:\rdp_tools\cf.log" -WindowStyle Hidden
-          Start-Sleep -Seconds 8
-          $cfUrl = (Select-String -Path "C:\rdp_tools\cf.log" -Pattern "https://[a-zA-Z0-9-]+\.trycloudflare\.com" | ForEach-Object { $_.Matches.Value } | Select-Object -First 1)
+          echo "BORE_ADDR=bore.pub:$borePort" >> $env:GITHUB_ENV
           echo "NOVNC_URL=$cfUrl/vnc.html" >> $env:GITHUB_ENV
+          echo "RD_ID=$rdId" >> $env:GITHUB_ENV
 
-      - name: 4. Live Connection Info & 355-Min Safe Auto-Stop Loop
+          $infoTxt = @"
+          === TURBO 3-IN-1 WINDOWS RDP (Setup: ${elapsed}s) ===
+          [1] WINDOWS APP (Unlimited 6h TCP + 2G Crisp Mode):
+              PC Name  : bore.pub:$borePort
+              Username : AzizAdmin
+              Password : $pass
+
+          [2] noVNC BROWSER (Zero App):
+              URL      : $cfUrl/vnc.html
+              VNC Pass : $($pass.Substring(0,8))
+
+          [3] RUSTDESK APP:
+              ID       : $rdId
+              Password : $pass
+
+          * Auto 7z Backup (Pass: Aziz@2006) triggers at 295 mins (1h prior).
+          ====================================================
+          "@
+          $infoTxt | Out-File -FilePath "C:\rdp\rdp_start_info.txt" -Encoding UTF8
+          $infoTxt | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding UTF8
+          Write-Host $infoTxt
+
+          # Instant Telegram Delivery
+          if ($env:TG_BOT_TOKEN -and $env:TG_CHAT_ID) {
+            $msg = [uri]::EscapeDataString("⚡ TURBO RDP READY IN ${elapsed}s!`n`n🖥 Windows App: bore.pub:$borePort`n👤 User: AzizAdmin`n🔑 Pass: $pass`n🌐 noVNC: $cfUrl/vnc.html`n🆔 RustDesk: $rdId")
+            curl.exe -s "https://api.telegram.org/bot$($env:TG_BOT_TOKEN)/sendMessage?chat_id=$($env:TG_CHAT_ID)&text=$msg" | Out-Null
+            curl.exe -s -F "chat_id=$($env:TG_CHAT_ID)" -F "document=@C:\rdp\rdp_start_info.txt" "https://api.telegram.org/bot$($env:TG_BOT_TOKEN)/sendDocument" | Out-Null
+          }
+        env:
+          TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
+          TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
+
+      - name: 2. 355-Min Live Guard + 5h Auto 7z Cloud Backup
         run: |
-          # Start Zero-Key Pinggy TCP Tunnel for Native Windows App (Port 3389)
-          Start-Process powershell -ArgumentList "-NoProfile -Command `"while(`$true){ ssh -p 443 -o StrictHostKeyChecking=no -o ServerAliveInterval=30 -R0:localhost:3389 tcp@a.pinggy.io > C:\rdp_tools\pinggy.log 2>&1; Start-Sleep -Seconds 3 }`"" -WindowStyle Hidden
-          Start-Sleep -Seconds 6
-
+          $ErrorActionPreference = "SilentlyContinue"
           $startTime = Get-Date
-          $maxMinutes = 355  # Stops 5 mins before GitHub's 6-hour limit for safety
+          $backupMinute = 295   # 1 hour before 355-min safe shutdown
+          $maxMinutes = 355     # Stops 5 mins before GitHub's 6h hard limit
+          $backupDone = $false
 
           while (((Get-Date) - $startTime).TotalMinutes -lt $maxMinutes) {
-              Clear-Host
-              $winAppAddr = (Select-String -Path "C:\rdp_tools\pinggy.log" -Pattern "[a-zA-Z0-9.-]+\.a\.pinggy\.link:[0-9]+" | ForEach-Object { $_.Matches.Value } | Select-Object -Last 1)
-              $vncPass = $env:RDP_PASS.Substring(0,8)
-              $rem = [math]::Round($maxMinutes - ((Get-Date) - $startTime).TotalMinutes)
+              $mins = [math]::Round(((Get-Date) - $startTime).TotalMinutes)
 
-              Write-Host "==========================================================" -ForegroundColor Cyan
-              Write-Host "  ULTRA 3-IN-1 WINDOWS RDP READY (Remaining: $rem mins)" -ForegroundColor Green
-              Write-Host "==========================================================" -ForegroundColor Cyan
-              Write-Host "[1] WINDOWS APP (Native RDP - Fastest):" -ForegroundColor Yellow
-              Write-Host "    PC Name  : $winAppAddr"
-              Write-Host "    Username : $env:RDP_USER"
-              Write-Host "    Password : $env:RDP_PASS"
-              Write-Host "----------------------------------------------------------"
-              Write-Host "[2] RUSTDESK APP (Best for Mobile Touch):" -ForegroundColor Yellow
-              Write-Host "    ID       : $env:RUSTDESK_ID"
-              Write-Host "    Password : $env:RDP_PASS"
-              Write-Host "----------------------------------------------------------"
-              Write-Host "[3] noVNC BROWSER (Zero App Needed):" -ForegroundColor Yellow
-              Write-Host "    URL      : $env:NOVNC_URL"
-              Write-Host "    VNC Pass : $vncPass"
-              Write-Host "==========================================================" -ForegroundColor Cyan
+              if (-not $backupDone -and $mins -ge $backupMinute) {
+                  $backupDone = $true
+                  Write-Host "Running 1-Hour-Prior Auto 7z Backup (Aziz@2006)..."
+                  New-Item -ItemType Directory -Path "C:\rdp\stage" -Force | Out-Null
 
+                  # Collect C:\Users\*\Downloads & User Files in D:\
+                  Get-ChildItem "C:\Users\*\Downloads\*" | Copy-Item -Destination "C:\rdp\stage" -Recurse -Force
+                  if (Test-Path "D:\") {
+                      $exclude = @('_actions', '_temp', '_tool', 'hostedtoolcache', 'System Volume Information', '$RECYCLE.BIN')
+                      Get-ChildItem "D:\" -Force | Where-Object { $exclude -notcontains $_.Name } | ForEach-Object {
+                          if ($_.Name -eq 'a') {
+                              Get-ChildItem "D:\a\*" | Where-Object { $exclude -notcontains $_.Name } | Copy-Item -Destination "C:\rdp\stage" -Recurse -Force
+                          } else {
+                              Copy-Item $_.FullName -Destination "C:\rdp\stage" -Recurse -Force
+                          }
+                      }
+                  }
+
+                  $zipFile = "C:\rdp\RDP_Backup_$(Get-Date -Format 'yyyyMMdd_HHmm').7z"
+                  & "C:\Program Files\7-Zip\7z.exe" a -t7z -mx=0 -p"Aziz@2006" -mhe=on "$zipFile" "C:\rdp\stage\*" | Out-Null
+
+                  # High-Speed Upload to GoFile.io
+                  $srvJson = curl.exe -s "https://api.gofile.io/servers" | ConvertFrom-Json
+                  $srv = $srvJson.data.servers[0].name
+                  $upRaw = curl.exe -s -F "file=@$zipFile" "https://$srv.gofile.io/contents/uploadfile"
+                  $upJson = $upRaw | ConvertFrom-Json
+                  $dlLink = $upJson.data.downloadPage
+                  if (-not $dlLink) { $dlLink = "Raw response: $upRaw" }
+
+                  $finalReport = @"
+                  === RDP FINAL AUTO-BACKUP & SESSION REPORT ===
+                  Backup Time   : $(Get-Date)
+                  Archive File  : $(Split-Path $zipFile -Leaf)
+                  7z Password   : Aziz@2006 (No Compression + Encrypted Names)
+                  GoFile Link   : $dlLink
+
+                  --- Session Info ---
+                  Windows App   : $env:BORE_ADDR
+                  Username      : AzizAdmin
+                  Password      : $env:RDP_PASS
+                  noVNC URL     : $env:NOVNC_URL
+                  RustDesk ID   : $env:RD_ID
+                  ==============================================
+                  "@
+                  $reportPath = "C:\rdp\RDP_Final_Report.txt"
+                  $finalReport | Out-File -FilePath $reportPath -Encoding UTF8
+                  $finalReport | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding UTF8
+
+                  if ($env:TG_BOT_TOKEN -and $env:TG_CHAT_ID) {
+                      $tgAlert = [uri]::EscapeDataString("📦 RDP 5-Hour Auto-Backup Complete! (1h left)`n`n🔗 GoFile Link: $dlLink`n🔐 7z Pass: Aziz@2006`n📄 Full Info TXT attached!")
+                      curl.exe -s "https://api.telegram.org/bot$($env:TG_BOT_TOKEN)/sendMessage?chat_id=$($env:TG_CHAT_ID)&text=$tgAlert" | Out-Null
+                      curl.exe -s -F "chat_id=$($env:TG_CHAT_ID)" -F "document=@$reportPath" "https://api.telegram.org/bot$($env:TG_BOT_TOKEN)/sendDocument" | Out-Null
+                  }
+              }
+
+              Write-Host "[$mins / $maxMinutes mins] Active | Windows App: $env:BORE_ADDR"
               Start-Sleep -Seconds 60
           }
 
-          Write-Host "355 Minutes Reached! Gracefully shutting down for account safety..." -ForegroundColor Magenta
+          Write-Host "355 Minutes Reached! Shutting down safely..."
           exit 0
+        env:
+          TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
+          TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
