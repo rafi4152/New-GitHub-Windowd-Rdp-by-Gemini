@@ -9,12 +9,11 @@ jobs:
     timeout-minutes: 356
 
     steps:
-      - name: 1. Ultra-Fast Non-Blocking Setup (<30s)
+      - name: 1. Verified Parallel Setup & Tailscale Auto-Connect (<35s)
         env:
           TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
           TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
         run: |
-          $ErrorActionPreference = "Continue"
           $sw = [System.Diagnostics.Stopwatch]::StartNew()
           New-Item -ItemType Directory -Path "C:\rdp" -Force | Out-Null
 
@@ -33,7 +32,7 @@ jobs:
           if ($chatId) { $chatId | Out-File "C:\rdp\chat.id" -Encoding ASCII }
 
           if ($env:TG_BOT_TOKEN -and $chatId) {
-            $enc = [uri]::EscapeDataString("⚡ [1/2] Windows সার্ভার বুট হইতাছে (২৫-৩০ সেকেন্ডের মধ্যে ড্যাশবোর্ড আসবে)...")
+            $enc = [uri]::EscapeDataString("⚡ [1/2] Windows সার্ভার বুট ও প্যারালাল ডাউনলোড চলতাছে (৩০ সেকেন্ড লাগবে)...")
             $resp = curl.exe -s --max-time 8 "https://api.telegram.org/bot$($env:TG_BOT_TOKEN)/sendMessage?chat_id=$chatId&text=$enc" | ConvertFrom-Json
             if ($resp.ok) { $resp.result.message_id | Out-File "C:\rdp\boot_msg.id" -Encoding ASCII }
           }
@@ -67,18 +66,28 @@ jobs:
           netsh advfirewall firewall add rule name="VNC-6080" dir=in action=allow protocol=TCP localport=6080 | Out-Null
           Restart-Service -Name TermService -Force
 
-          # 3. Parallel Downloads with Hard 20s Timeout (Zero Hang Guaranteed)
-          $jobs = @(
-            Start-Job { curl.exe -sSL --ssl-no-revoke --connect-timeout 8 --max-time 20 "https://pkgs.tailscale.com/stable/tailscale-setup-1.82.0-amd64.msi" -o "C:\rdp\tailscale.msi" },
-            Start-Job { curl.exe -sSL --ssl-no-revoke --connect-timeout 8 --max-time 20 "https://github.com/ekzhang/bore/releases/download/v0.5.1/bore-v0.5.1-x86_64-pc-windows-msvc.zip" -o "C:\rdp\bore.zip" },
-            Start-Job { curl.exe -sSL --ssl-no-revoke --connect-timeout 8 --max-time 20 "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe" -o "C:\rdp\cloudflared.exe" },
-            Start-Job { curl.exe -sSL --ssl-no-revoke --connect-timeout 8 --max-time 20 -A "Mozilla/5.0" "https://www.tightvnc.com/download/2.8.85/tightvnc-2.8.85-gpl-setup-64bit.msi" -o "C:\rdp\tvnc.msi" },
-            Start-Job { curl.exe -sSL --ssl-no-revoke --connect-timeout 8 --max-time 20 "https://github.com/novnc/noVNC/archive/refs/tags/v1.5.0.zip" -o "C:\rdp\novnc.zip" },
-            Start-Job { curl.exe -sSL --ssl-no-revoke --connect-timeout 8 --max-time 20 "https://github.com/rustdesk/rustdesk/releases/download/1.3.2/rustdesk-1.3.2-x86_64.exe" -o "C:\rdp\rustdesk.exe" }
-          )
-          $jobs | Wait-Job -Timeout 22 | Remove-Job -Force
+          # 3. Clean Separate Parallel Jobs (Zero Comma/Array Syntax Bug!)
+          Start-Job -ScriptBlock { curl.exe -fsSL --ssl-no-revoke --max-time 25 "https://pkgs.tailscale.com/stable/tailscale-setup-1.82.0-amd64.msi" -o "C:\rdp\tailscale.msi" } | Out-Null
+          Start-Job -ScriptBlock { curl.exe -fsSL --ssl-no-revoke --max-time 25 "https://github.com/ekzhang/bore/releases/download/v0.5.1/bore-v0.5.1-x86_64-pc-windows-msvc.zip" -o "C:\rdp\bore.zip" } | Out-Null
+          Start-Job -ScriptBlock { curl.exe -fsSL --ssl-no-revoke --max-time 25 "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe" -o "C:\rdp\cloudflared.exe" } | Out-Null
+          Start-Job -ScriptBlock { curl.exe -fsSL --ssl-no-revoke --max-time 25 -A "Mozilla/5.0" "https://www.tightvnc.com/download/2.8.85/tightvnc-2.8.85-gpl-setup-64bit.msi" -o "C:\rdp\tvnc.msi" } | Out-Null
+          Start-Job -ScriptBlock { curl.exe -fsSL --ssl-no-revoke --max-time 25 "https://github.com/novnc/noVNC/archive/refs/tags/v1.5.0.zip" -o "C:\rdp\novnc.zip" } | Out-Null
+          Start-Job -ScriptBlock { curl.exe -fsSL --ssl-no-revoke --max-time 25 "https://github.com/rustdesk/rustdesk/releases/download/1.3.2/rustdesk-1.3.2-x86_64.exe" -o "C:\rdp\rustdesk.exe" } | Out-Null
 
-          # 4. Safe Install Tailscale & TightVNC (Only if Downloaded Properly)
+          Get-Job | Wait-Job -Timeout 28 | Remove-Job -Force
+
+          # Verify Downloads & Print File Sizes
+          foreach ($f in @("tailscale.msi", "bore.zip", "cloudflared.exe", "tvnc.msi", "novnc.zip", "rustdesk.exe")) {
+            $fp = "C:\rdp\$f"
+            if (Test-Path $fp) {
+              $mb = [math]::Round((Get-Item $fp).Length / 1MB, 2)
+              Write-Host "[FILE OK] $f -> $mb MB"
+            } else {
+              Write-Host "[FILE MISSING] $f"
+            }
+          }
+
+          # 4. Install Tailscale & TightVNC Silently
           if ((Test-Path "C:\rdp\tailscale.msi") -and ((Get-Item "C:\rdp\tailscale.msi").Length -gt 1000000)) {
             Start-Process msiexec.exe -ArgumentList "/i `"C:\rdp\tailscale.msi`" /qn /norestart" -Wait
           }
@@ -86,31 +95,32 @@ jobs:
             Start-Process msiexec.exe -ArgumentList "/i `"C:\rdp\tvnc.msi`" /qn /norestart ADDLOCAL=Server SERVER_REGISTER_AS_SERVICE=1 SERVER_ADD_FIREWALL_EXCEPTION=1 SET_RUNCONTROLINTERFACE=0 SET_USEVNCAUTHENTICATION=1 VALUE_OF_USEVNCAUTHENTICATION=1 SET_PASSWORD=1 VALUE_OF_PASSWORD=$($pass.Substring(0,8))" -Wait
           }
           if ((Test-Path "C:\rdp\bore.zip") -and ((Get-Item "C:\rdp\bore.zip").Length -gt 100000)) {
-            Expand-Archive "C:\rdp\bore.zip" -DestinationPath "C:\rdp" -Force -ErrorAction SilentlyContinue
+            Expand-Archive "C:\rdp\bore.zip" -DestinationPath "C:\rdp" -Force
           }
           if ((Test-Path "C:\rdp\novnc.zip") -and ((Get-Item "C:\rdp\novnc.zip").Length -gt 100000)) {
-            Expand-Archive "C:\rdp\novnc.zip" -DestinationPath "C:\rdp" -Force -ErrorAction SilentlyContinue
+            Expand-Archive "C:\rdp\novnc.zip" -DestinationPath "C:\rdp" -Force
           }
           python -m pip install -q --no-deps websockify 2>$null
 
           # 5. Connect Tailscale & Grab IP
           Start-Service -Name "Tailscale" -ErrorAction SilentlyContinue
+          Start-Sleep -Seconds 2
           $tsExe = "$env:ProgramFiles\Tailscale\tailscale.exe"
           $tsIP = ""
           if (Test-Path $tsExe) {
             & $tsExe up --authkey="$tsKey" --hostname="aziz-rdp-$env:GITHUB_RUN_ID" --unattended 2>$null
-            for ($i = 0; $i -lt 10; $i++) {
+            for ($i = 0; $i -lt 12; $i++) {
               Start-Sleep -Seconds 1
               $ipOut = (& $tsExe ip -4 2>$null | Out-String).Trim()
               if ($ipOut -match '^100\.[0-9]+\.[0-9]+\.[0-9]+$') {
                 $tsIP = $ipOut
-                Write-Host "[OK] Tailscale IP: $tsIP"
+                Write-Host "[OK] Tailscale Connected IP: $tsIP"
                 break
               }
             }
           }
 
-          # 6. Launch RustDesk Completely Detached via WMI (Never Holds Step Handles!)
+          # 6. Launch Portable RustDesk Detached via WMI
           if ((Test-Path "C:\rdp\rustdesk.exe") -and ((Get-Item "C:\rdp\rustdesk.exe").Length -gt 1000000)) {
             Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = "C:\rdp\rustdesk.exe" } | Out-Null
             Start-Sleep -Seconds 2
@@ -127,7 +137,6 @@ jobs:
           } | ConvertTo-Json
           $creds | Out-File -FilePath "C:\rdp\creds.json" -Encoding UTF8
           Write-Host "[DONE] Step 1 finished in ${elapsed}s!"
-          exit 0
 
       - name: 2. Launch 3 Windows App Tunnels + Single-Screen Telegram Bot
         shell: python
@@ -228,7 +237,7 @@ jobs:
                       try:
                           with open("C:/rdp/pinggy.log", "w", encoding="utf-8") as pf:
                               p = subprocess.Popen(
-                                  ["ssh.exe", "-T", "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=NUL", "-o", "ServerAliveInterval=25", "-p", "443", "-R0:localhost:3389", "tcp@a.pinggy.io"],
+                                  ["ssh.exe", "-T", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=NUL", "-o", "ServerAliveInterval=25", "-p", "443", "-R0:localhost:3389", "tcp@a.pinggy.io"],
                                   stdout=pf, stderr=subprocess.STDOUT, creationflags=0x08000000
                               )
                               t0 = time.time()
@@ -599,10 +608,10 @@ jobs:
               api("sendDocument", {"chat_id": chat_id, "caption": "📄 ১. সেশন টাইমলাইন রিপোর্ট"}, file_path=f1)
               api("sendDocument", {"chat_id": chat_id, "caption": "📄 ২. ব্যাকআপ ও ডিলিট কন্ট্রোল ফাইল"}, file_path=f2)
 
-          for _ in range(4):
+          for _ in range(5):
               time.sleep(1)
               sync_all_tunnels()
-              if LIVE_TUNNELS["bore"] and LIVE_TUNNELS["pinggy"]:
+              if LIVE_TUNNELS["bore"] and LIVE_TUNNELS["pinggy"] and LIVE_TUNNELS["novnc"]:
                   break
 
           if TOKEN and ADMIN_ID:
