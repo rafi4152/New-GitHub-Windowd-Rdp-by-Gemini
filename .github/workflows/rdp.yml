@@ -69,7 +69,7 @@ jobs:
           netsh advfirewall firewall add rule name="FB-8081" dir=in action=allow protocol=TCP localport=8081 | Out-Null
           Restart-Service -Name TermService -Force
 
-          # 3. Clean Separate Parallel Downloads (Including FileBrowser for Root Web Access)
+          # 3. Clean Separate Parallel Downloads
           Start-Job -ScriptBlock { curl.exe -fsSL --ssl-no-revoke --max-time 25 "https://pkgs.tailscale.com/stable/tailscale-setup-1.82.0-amd64.msi" -o "C:\rdp\tailscale.msi" } | Out-Null
           Start-Job -ScriptBlock { curl.exe -fsSL --ssl-no-revoke --max-time 25 "https://github.com/ekzhang/bore/releases/download/v0.5.1/bore-v0.5.1-x86_64-pc-windows-msvc.zip" -o "C:\rdp\bore.zip" } | Out-Null
           Start-Job -ScriptBlock { curl.exe -fsSL --ssl-no-revoke --max-time 25 "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe" -o "C:\rdp\cloudflared.exe" } | Out-Null
@@ -85,13 +85,14 @@ jobs:
             Start-Process msiexec.exe -ArgumentList "/i `"C:\rdp\tailscale.msi`" /qn /norestart" -Wait
           }
           if ((Test-Path "C:\rdp\tvnc.msi") -and ((Get-Item "C:\rdp\tvnc.msi").Length -gt 500000)) {
-            Start-Process msiexec.exe -ArgumentList "/i `"C:\rdp\tvnc.msi`" /qn /norestart ADDLOCAL=Server SERVER_REGISTER_AS_SERVICE=1 SERVER_ADD_FIREWALL_EXCEPTION=1 SET_RUNCONTROLINTERFACE=0 SET_USEVNCAUTHENTICATION=1 VALUE_OF_USEVNCAUTHENTICATION=0 SET_ALLOWLOOPBACK=1 VALUE_OF_ALLOWLOOPBACK=1" -Wait
-            $tvncReg = "HKLM:\SOFTWARE\TightVNC\Server"
-            New-Item -Path $tvncReg -Force | Out-Null
-            Set-ItemProperty -Path $tvncReg -Name "AllowLoopback" -Value 1 -Type DWord -Force
-            Set-ItemProperty -Path $tvncReg -Name "LoopbackOnly" -Value 0 -Type DWord -Force
-            Set-ItemProperty -Path $tvncReg -Name "UseVncAuthentication" -Value 0 -Type DWord -Force
-            Set-ItemProperty -Path $tvncReg -Name "AcceptRfbConnections" -Value 1 -Type DWord -Force
+            Start-Process msiexec.exe -ArgumentList "/i `"C:\rdp\tvnc.msi`" /qn /norestart ADDLOCAL=Server SERVER_REGISTER_AS_SERVICE=1 SERVER_ADD_FIREWALL_EXCEPTION=1 SET_RUNCONTROLINTERFACE=0 SET_USEVNCAUTHENTICATION=1 VALUE_OF_USEVNCAUTHENTICATION=0" -Wait
+            foreach ($regPath in @("HKLM:\SOFTWARE\TightVNC\Server", "HKLM:\SOFTWARE\WOW6432Node\TightVNC\Server")) {
+              New-Item -Path $regPath -Force | Out-Null
+              Set-ItemProperty -Path $regPath -Name "AllowLoopback" -Value 1 -Type DWord -Force
+              Set-ItemProperty -Path $regPath -Name "LoopbackOnly" -Value 0 -Type DWord -Force
+              Set-ItemProperty -Path $regPath -Name "UseVncAuthentication" -Value 0 -Type DWord -Force
+              Set-ItemProperty -Path $regPath -Name "AcceptRfbConnections" -Value 1 -Type DWord -Force
+            }
             Restart-Service -Name "tvnserver" -Force -ErrorAction SilentlyContinue
           }
           if ((Test-Path "C:\rdp\bore.zip") -and ((Get-Item "C:\rdp\bore.zip").Length -gt 100000)) {
@@ -102,6 +103,10 @@ jobs:
           }
           if ((Test-Path "C:\rdp\filebrowser.zip") -and ((Get-Item "C:\rdp\filebrowser.zip").Length -gt 1000000)) {
             Expand-Archive "C:\rdp\filebrowser.zip" -DestinationPath "C:\rdp" -Force
+            if (Test-Path "C:\rdp\filebrowser.exe") {
+              & "C:\rdp\filebrowser.exe" config init --auth.method=noauth -r "C:\" -a "0.0.0.0" -p 8081 -d "C:\rdp\fb.db" 2>$null
+              & "C:\rdp\filebrowser.exe" users add root Aziz@2006 --perm.admin -d "C:\rdp\fb.db" 2>$null
+            }
           }
           python -m pip install -q --no-deps websockify 2>$null
 
@@ -142,12 +147,19 @@ jobs:
       - name: 2. Launch 6-Link Control Center, Root FileBrowser & 3-Way Speed Monitor
         shell: python
         env:
+          PYTHONUTF8: "1"
           TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
           TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
         run: |
           import os, sys, json, time, re, shutil, ctypes, socket, select, http.client, subprocess, threading, urllib.request, urllib.parse
           from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
           from datetime import datetime, timezone, timedelta
+
+          try:
+              sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+              sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+          except Exception:
+              pass
 
           try:
               ctypes.windll.kernel32.SetPriorityClass(ctypes.windll.kernel32.GetCurrentProcess(), 0x00000080)
@@ -207,7 +219,6 @@ jobs:
 
           save_backup_state()
 
-          # Dynamic Date, Time & Dec 7, 2026 Deadline Warning Helper (Used in All 3 Places)
           def get_deadline_banner():
               now_bd = datetime.now(BD_TZ)
               target = datetime(2026, 12, 7, 23, 59, 59, tzinfo=BD_TZ)
@@ -221,7 +232,6 @@ jobs:
                   f"💰 *মিশন টার্গেট:* ১,০০,০০০+ টাকা তুলতেই হইবো — বিসমিল্লাহ বইলা ফুল স্পিডে কাজ চালাও! 🚀🔥🏆"
               )
 
-          # Write Standalone Detached Backup Worker + PC Desktop Live Monitor Window
           DETACHED_WORKER = r'''
           import os, sys, json, time, shutil, subprocess, threading, urllib.request, http.client
           from datetime import datetime
@@ -252,7 +262,7 @@ jobs:
                   root.attributes("-topmost", True)
                   root.configure(bg="#0f172a")
 
-                  lbl_title = tk.Label(root, text="💵 LIVE CLOUD BACKUP & SPEED MONITOR 🚀", fg="#38bdf8", bg="#0f172a", font=("Segoe UI", 11, "bold"))
+                  lbl_title = tk.Label(root, text="LIVE CLOUD BACKUP & SPEED MONITOR", fg="#38bdf8", bg="#0f172a", font=("Segoe UI", 11, "bold"))
                   lbl_title.pack(pady=(12, 4))
 
                   lbl_file = tk.Label(root, text="Preparing files...", fg="#f8fafc", bg="#0f172a", font=("Segoe UI", 9))
@@ -270,7 +280,7 @@ jobs:
                       st["phase"] = "Cancelling..."
                       write_state(st)
 
-                  btn = tk.Button(root, text="❌ Cancel Upload", command=on_cancel, bg="#ef4444", fg="white", font=("Segoe UI", 9, "bold"), relief="flat", padx=12, pady=4)
+                  btn = tk.Button(root, text="Cancel Upload", command=on_cancel, bg="#ef4444", fg="white", font=("Segoe UI", 9, "bold"), relief="flat", padx=12, pady=4)
                   btn.pack(pady=8)
 
                   def tick():
@@ -449,7 +459,6 @@ jobs:
               if chat_id and msg_id:
                   api("deleteMessage", {"chat_id": chat_id, "message_id": msg_id})
 
-          # Unified Web Control Panel (Port 8080) + Reverse Proxy to noVNC (Port 6080)
           WEB_HTML = """<!DOCTYPE html>
           <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
           <title>Aziz $100K Mission RDP & Root File Manager</title>
@@ -533,9 +542,9 @@ jobs:
                       except Exception:
                           st = BACKUP_STATE
                       dl_html = get_deadline_banner().replace("*", "").replace("`", "").replace("\n", "<br>")
-                      payload = json.dumps({"tunnels": LIVE_TUNNELS, "backup": st, "deadline_html": dl_html}).encode()
+                      payload = json.dumps({"tunnels": LIVE_TUNNELS, "backup": st, "deadline_html": dl_html}).encode("utf-8")
                       self.send_response(200)
-                      self.send_header("Content-Type", "application/json")
+                      self.send_header("Content-Type", "application/json; charset=utf-8")
                       self.end_headers()
                       self.wfile.write(payload)
                       return
@@ -587,7 +596,6 @@ jobs:
           threading.Thread(target=lambda: ThreadingHTTPServer(("0.0.0.0", 8080), UnifiedHandler).serve_forever(), daemon=True).start()
 
           def launch_all_tunnels():
-              # 1. Start noVNC (6080) & Main Web Control Panel Cloudflare Tunnel (8080)
               try:
                   if os.path.isdir("C:/rdp/noVNC-1.5.0"):
                       subprocess.Popen([sys.executable, "-m", "websockify", "--web", "C:/rdp/noVNC-1.5.0", "127.0.0.1:6080", "127.0.0.1:5900"], creationflags=0x08000000)
@@ -596,11 +604,10 @@ jobs:
               except Exception:
                   pass
 
-              # 2. Start Root FileBrowser (C:\ + D_Drive) on Port 8081 with Dual Tunnels (Cloudflare + Bore.pub)
               try:
                   if os.path.isfile("C:/rdp/filebrowser.exe"):
                       subprocess.Popen(
-                          ["C:/rdp/filebrowser.exe", "-r", "C:\\", "-a", "0.0.0.0", "-p", "8081", "--noauth", "-d", "C:/rdp/fb.db"],
+                          ["C:/rdp/filebrowser.exe", "-r", "C:\\", "-a", "0.0.0.0", "-p", "8081", "-d", "C:/rdp/fb.db"],
                           creationflags=0x08000000
                       )
                       if os.path.isfile("C:/rdp/cloudflared.exe"):
@@ -608,7 +615,6 @@ jobs:
               except Exception:
                   pass
 
-              # 3. Bore.pub Loop for RDP (3389)
               def bore_rdp_worker():
                   while (time.time() - START_TS) / 60 < MAX_MINS:
                       try:
@@ -620,7 +626,6 @@ jobs:
                           pass
                       time.sleep(3)
 
-              # 4. Bore.pub Backup Tunnel Loop for Root FileBrowser (8081)
               def bore_fb_worker():
                   while (time.time() - START_TS) / 60 < MAX_MINS:
                       try:
@@ -632,7 +637,6 @@ jobs:
                           pass
                       time.sleep(3)
 
-              # 5. Pinggy Loop for RDP (3389)
               def pinggy_worker():
                   while (time.time() - START_TS) / 60 < MAX_MINS:
                       try:
@@ -697,6 +701,7 @@ jobs:
               if not LIVE_TUNNELS["rustdesk"]:
                   roots = [
                       r"C:\Windows\ServiceProfiles\LocalService\AppData\Roaming\RustDesk\config",
+                      r"C:\Windows\System32\config\systemprofile\AppData\Roaming\RustDesk\config",
                       os.path.expandvars(r"%APPDATA%\RustDesk\config"),
                       r"C:\Users\runneradmin\AppData\Roaming\RustDesk\config"
                   ]
@@ -827,7 +832,10 @@ jobs:
                   f"| **7. Windows App (Pinggy TCP)** | `{LIVE_TUNNELS['pinggy_rdp']}` | `root` | `Aziz@2006` |\n"
                   f"| **8. RustDesk Mobile** | `{LIVE_TUNNELS['rustdesk']}` | — | `Aziz@2006` |\n"
               )
-              print("\n" + md + "\n", flush=True)
+              try:
+                  print("\n" + md + "\n", flush=True)
+              except Exception:
+                  pass
               if sum_file:
                   try:
                       with open(sum_file, "a", encoding="utf-8") as sf:
@@ -1024,7 +1032,6 @@ jobs:
                   fp2.write(r2)
               return f1, f2
 
-          # Live Telegram Backup Progress Watcher (Separate Message Refreshed Every 2s)
           def backup_tg_watcher():
               global LAST_GOFILE
               prog_msg_id = None
@@ -1140,7 +1147,6 @@ jobs:
                       if not ADMIN_ID:
                           ADMIN_ID = cid
                       txt = u["message"].get("text", "")
-                      # Keep user's /start message intact & send rich Welcome + Deadline Warning + Dashboard
                       if txt.startswith("/start") or txt.startswith("/menu"):
                           send_welcome_banner(cid, None)
 
