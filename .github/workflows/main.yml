@@ -1,4 +1,4 @@
-name: Ultimate 3-in-1 RDP + Pro Telegram Control Center
+name: Pro Tailscale 6h RDP + Single-Screen Control Bot
 
 on:
   workflow_dispatch:
@@ -9,7 +9,7 @@ jobs:
     timeout-minutes: 356
 
     steps:
-      - name: 1. Fast Setup, Tunnels & Instant Telegram Pings (<35s)
+      - name: 1. Fast Server Boost, Tailscale Auto-Auth & Setup (<40s)
         env:
           TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
           TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
@@ -18,16 +18,17 @@ jobs:
           $sw = [System.Diagnostics.Stopwatch]::StartNew()
           New-Item -ItemType Directory -Path "C:\rdp" -Force | Out-Null
 
-          function Send-TgPing($text) {
-            if ($env:TG_BOT_TOKEN -and $env:TG_CHAT_ID) {
-              $enc = [uri]::EscapeDataString($text)
-              curl.exe -s "https://api.telegram.org/bot$($env:TG_BOT_TOKEN)/sendMessage?chat_id=$($env:TG_CHAT_ID)&text=$enc" | Out-Null
-            }
+          # Auto-fix mobile capital 'T' in Tailscale Auth Key
+          $rawKey = "Tskey-auth-krbpZYGTXT11CNTRL-HkQtbjERC9ToKketqDmr9TDUArggGNye"
+          $tsKey = $rawKey -replace '^Tskey-', 'tskey-'
+
+          if ($env:TG_BOT_TOKEN -and $env:TG_CHAT_ID) {
+            $enc = [uri]::EscapeDataString("⚡ [1/3] Windows সার্ভার বুট ও হাই-স্পিড অপ্টিমাইজেশন চলতাছে...")
+            $resp = curl.exe -s "https://api.telegram.org/bot$($env:TG_BOT_TOKEN)/sendMessage?chat_id=$($env:TG_CHAT_ID)&text=$enc" | ConvertFrom-Json
+            if ($resp.ok) { $resp.result.message_id | Out-File "C:\rdp\boot_msg.id" -Encoding ASCII }
           }
 
-          Send-TgPing "🚀 [১/৪] ওয়ার্কফ্লো স্টার্ট হইছে! Windows সার্ভার বুট ও হাই-স্পিড অপ্টিমাইজেশন চলতাছে..."
-
-          # Performance, 2G Crisp Display & Security Hardening
+          # Maximum CPU, 2G Crisp Display & Security Hardening
           Set-MpPreference -DisableRealtimeMonitoring $true
           powercfg /setactive 8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c
           netsh int tcp set global autotuninglevel=normal | Out-Null
@@ -56,11 +57,15 @@ jobs:
           netsh advfirewall firewall add rule name="VNC-6080" dir=in action=allow protocol=TCP localport=6080 | Out-Null
           Restart-Service -Name TermService -Force
 
-          Send-TgPing "⚙️ [২/৪] টানেল (Windows App + noVNC + RustDesk) ডাউনলোড ও সেটআপ হইতেছে..."
+          if ($env:TG_BOT_TOKEN -and $env:TG_CHAT_ID -and (Test-Path "C:\rdp\boot_msg.id")) {
+            $mid = (Get-Content "C:\rdp\boot_msg.id").Trim()
+            $enc2 = [uri]::EscapeDataString("⚙️ [2/3] Tailscale VPN + noVNC + RustDesk ইনস্টল ও অটো-কানেক্ট হইতেছে...")
+            curl.exe -s "https://api.telegram.org/bot$($env:TG_BOT_TOKEN)/editMessageText?chat_id=$($env:TG_CHAT_ID)&message_id=$mid&text=$enc2" | Out-Null
+          }
 
           # Parallel Fast Downloads
           $jobs = @(
-            Start-Job { curl.exe -sL "https://github.com/ekzhang/bore/releases/download/v0.5.1/bore-v0.5.1-x86_64-pc-windows-msvc.zip" -o "C:\rdp\bore.zip" },
+            Start-Job { curl.exe -sL "https://pkgs.tailscale.com/stable/tailscale-setup-latest-amd64.msi" -o "C:\rdp\tailscale.msi" },
             Start-Job { curl.exe -sL "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe" -o "C:\rdp\cloudflared.exe" },
             Start-Job { curl.exe -sL "https://www.tightvnc.com/download/2.8.85/tightvnc-2.8.85-gpl-setup-64bit.msi" -o "C:\rdp\tvnc.msi" },
             Start-Job { curl.exe -sL "https://github.com/novnc/noVNC/archive/refs/tags/v1.5.0.zip" -o "C:\rdp\novnc.zip" },
@@ -68,62 +73,42 @@ jobs:
           )
           $jobs | Wait-Job | Remove-Job
 
-          Expand-Archive "C:\rdp\bore.zip" -DestinationPath "C:\rdp" -Force
-          Expand-Archive "C:\rdp\novnc.zip" -DestinationPath "C:\rdp" -Force
+          # Silent Install Tailscale & TightVNC
+          Start-Process msiexec.exe -ArgumentList "/i C:\rdp\tailscale.msi /quiet /norestart" -Wait
           Start-Process msiexec.exe -ArgumentList "/i C:\rdp\tvnc.msi /quiet /norestart ADDLOCAL=Server SERVER_REGISTER_AS_SERVICE=1 SERVER_ADD_FIREWALL_EXCEPTION=1 SET_RUNCONTROLINTERFACE=0 SET_USEVNCAUTHENTICATION=1 VALUE_OF_USEVNCAUTHENTICATION=1 SET_PASSWORD=1 VALUE_OF_PASSWORD=$($pass.Substring(0,8))" -Wait
+          Expand-Archive "C:\rdp\novnc.zip" -DestinationPath "C:\rdp" -Force
           python -m pip install -q --no-deps websockify
 
-          Send-TgPing "🔌 [৩/৪] রিমোট পোর্ট ও সার্ভার কানেক্ট করা হচ্ছে... আর মাত্র কয়েক সেকেন্ড!"
+          # Connect Tailscale Automatically with Embedded Auth Key
+          $tsExe = "$env:ProgramFiles\Tailscale\tailscale.exe"
+          & $tsExe up --authkey="$tsKey" --hostname="aziz-rdp-$env:GITHUB_RUN_ID" --unattended
 
-          # Launch Tunnels & RustDesk
-          Start-Process powershell -ArgumentList "-NoProfile -Command `"while(`$true){ C:\rdp\bore.exe local 3389 --to bore.pub > C:\rdp\bore.log 2>&1; Start-Sleep -Seconds 2 }`"" -WindowStyle Hidden
-          Start-Process python -ArgumentList "-m websockify --web C:\rdp\noVNC-1.5.0 6080 localhost:5900" -WindowStyle Hidden
-          Start-Process "C:\rdp\cloudflared.exe" -ArgumentList "tunnel --url http://localhost:6080 --logfile C:\rdp\cf.log" -WindowStyle Hidden
-          Start-Process "C:\rdp\rustdesk.exe" -ArgumentList "--password `"$pass`"" -WindowStyle Hidden
-
-          # Wait up to 15s for Clean Addresses
-          $borePort = ""; $cfUrl = ""; $rdId = ""
+          $tsIP = ""
           for ($i = 0; $i -lt 15; $i++) {
             Start-Sleep -Seconds 1
-            if (-not $borePort -and (Test-Path "C:\rdp\bore.log")) {
-              $bRaw = (Get-Content "C:\rdp\bore.log" -Raw) -replace '\x1b\[[0-9;]*m',''
-              $m = [regex]::Match($bRaw, 'bore\.pub:([0-9]+)')
-              if ($m.Success) { $borePort = $m.Groups[1].Value }
+            $ipOut = (& $tsExe ip -4 | Out-String).Trim()
+            if ($ipOut -match '^100\.[0-9]+\.[0-9]+\.[0-9]+$') {
+              $tsIP = $ipOut
+              break
             }
-            if (-not $cfUrl -and (Test-Path "C:\rdp\cf.log")) {
-              $cRaw = Get-Content "C:\rdp\cf.log" -Raw
-              $m2 = [regex]::Match($cRaw, 'https://[a-zA-Z0-9-]+\.trycloudflare\.com')
-              if ($m2.Success) { $cfUrl = $m2.Value }
-            }
-            if (-not $rdId) {
-              $rdId = (& "C:\rdp\rustdesk.exe" --get-id | Out-String).Trim()
-              if (-not $rdId -and (Test-Path "$env:APPDATA\RustDesk\config\RustDesk.toml")) {
-                $tRaw = Get-Content "$env:APPDATA\RustDesk\config\RustDesk.toml" -Raw
-                $m3 = [regex]::Match($tRaw, "id\s*=\s*'([^']+)'")
-                if ($m3.Success) { $rdId = $m3.Groups[1].Value }
-              }
-            }
-            if ($borePort -and $cfUrl -and $rdId) { break }
           }
 
           $elapsed = [math]::Round($sw.Elapsed.TotalSeconds)
           $creds = @{
             pass = $pass
             vnc_pass = $pass.Substring(0,8)
-            bore = "bore.pub:$borePort"
-            novnc = "$cfUrl/vnc.html"
-            rustdesk = $rdId
+            ts_ip = $tsIP
             setup_sec = $elapsed
           } | ConvertTo-Json
           $creds | Out-File -FilePath "C:\rdp\creds.json" -Encoding UTF8
 
-      - name: 2. Run Pro Telegram Control Bot, File Manager & Auto Backup
+      - name: 2. Launch Single-Screen Telegram Control Dashboard & Auto Backup
         shell: python
         env:
           TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
           TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
         run: |
-          import os, sys, json, time, re, shutil, ctypes, subprocess, urllib.request, urllib.parse
+          import os, sys, json, time, re, shutil, ctypes, subprocess, threading, urllib.request, urllib.parse
           from datetime import datetime
 
           try:
@@ -142,13 +127,25 @@ jobs:
           LAST_ALARM_MIN = -10
           FILE_CACHE = {}
           LAST_GOFILE = {}
-          SESSION_EVENTS = [f"[{START_DT}] RDP Booted & Pro Control Bot Activated."]
+          DASH_MSG_ID = None
+          SESSION_EVENTS = [f"[{START_DT}] RDP Booted & Tailscale Direct Tunnel Active."]
+
+          with open("C:/rdp/creds.json", encoding="utf-8-sig") as f:
+              BASE_CREDS = json.load(f)
+
+          LIVE_TUNNELS = {
+              "ts_ip": BASE_CREDS.get("ts_ip", ""),
+              "novnc": "",
+              "rustdesk": ""
+          }
 
           def log_ev(msg):
               t = datetime.now().strftime("%I:%M:%S %p")
               SESSION_EVENTS.append(f"[{t}] {msg}")
 
           def api(method, data=None, file_path=None, field="document"):
+              if not TOKEN:
+                  return {"ok": False}
               url = f"https://api.telegram.org/bot{TOKEN}/{method}"
               try:
                   if file_path and os.path.exists(file_path):
@@ -173,43 +170,127 @@ jobs:
               except Exception as e:
                   return {"ok": False, "error": str(e)}
 
-          def get_live_creds():
-              with open("C:/rdp/creds.json", encoding="utf-8-sig") as f:
-                  c = json.load(f)
-              if os.path.exists("C:/rdp/bore.log"):
-                  b = re.sub(r"\x1b\[[0-9;]*m", "", open("C:/rdp/bore.log", errors="ignore").read())
-                  m = re.findall(r"bore\.pub:([0-9]+)", b)
-                  if m:
-                      c["bore"] = f"bore.pub:{m[-1]}"
-              if os.path.exists("C:/rdp/cf.log"):
-                  cf = open("C:/rdp/cf.log", errors="ignore").read()
-                  m2 = re.findall(r"https://[a-zA-Z0-9-]+\.trycloudflare\.com", cf)
-                  if m2:
-                      c["novnc"] = f"{m2[-1]}/vnc.html"
-              if not c.get("rustdesk"):
+          def del_msg(chat_id, msg_id):
+              if chat_id and msg_id:
+                  api("deleteMessage", {"chat_id": chat_id, "message_id": msg_id})
+
+          def stream_reader(proc, key, pattern):
+              try:
+                  for raw_line in iter(proc.stdout.readline, b""):
+                      line = re.sub(r"\x1b\[[0-9;]*m", "", raw_line.decode(errors="ignore")).strip()
+                      if not line:
+                          continue
+                      m = re.search(pattern, line)
+                      if m:
+                          LIVE_TUNNELS[key] = m.group(1)
+              except Exception:
+                  pass
+
+          def start_backup_services():
+              subprocess.Popen(["python", "-m", "websockify", "--web", "C:/rdp/noVNC-1.5.0", "6080", "localhost:5900"], creationflags=0x08000000)
+              cf_proc = subprocess.Popen(
+                  ["C:/rdp/cloudflared.exe", "tunnel", "--url", "http://localhost:6080"],
+                  stdout=subprocess.PIPE, stderr=subprocess.STDOUT, creationflags=0x08000000
+              )
+              threading.Thread(target=stream_reader, args=(cf_proc, "novnc", r"(https://[a-zA-Z0-9-]+\.trycloudflare\.com)"), daemon=True).start()
+              subprocess.Popen(["C:/rdp/rustdesk.exe", "--password", BASE_CREDS["pass"]], creationflags=0x08000000)
+
+          start_backup_services()
+
+          def sync_status():
+              if not LIVE_TUNNELS["ts_ip"]:
                   try:
-                      out = subprocess.check_output(["C:/rdp/rustdesk.exe", "--get-id"], timeout=5).decode().strip()
-                      if out:
-                          c["rustdesk"] = out
+                      out = subprocess.check_output([r"C:\Program Files\Tailscale\tailscale.exe", "ip", "-4"], timeout=3).decode().strip()
+                      if out.startswith("100."):
+                          LIVE_TUNNELS["ts_ip"] = out
                   except Exception:
                       pass
-              return c
+              if not LIVE_TUNNELS["rustdesk"]:
+                  try:
+                      out = subprocess.check_output(["C:/rdp/rustdesk.exe", "--get-id"], timeout=3).decode().strip()
+                      if out and out.isdigit():
+                          LIVE_TUNNELS["rustdesk"] = out
+                  except Exception:
+                      pass
+                  if not LIVE_TUNNELS["rustdesk"]:
+                      for cfg in [os.path.expandvars(r"%APPDATA%\RustDesk\config\RustDesk.toml"), os.path.expandvars(r"%APPDATA%\RustDesk\config\RustDesk2.toml")]:
+                          if os.path.exists(cfg):
+                              raw = open(cfg, errors="ignore").read()
+                              m = re.search(r"id\s*=\s*'([0-9]+)'", raw)
+                              if m:
+                                  LIVE_TUNNELS["rustdesk"] = m.group(1)
+                                  break
 
           def main_menu():
               rows = [
-                  [{"text": "🔑 RDP & Tunnels Info", "callback_data": "info"},
-                   {"text": "📊 PC & Work Live Stats", "callback_data": "stats"}],
-                  [{"text": "📂 Downloads Manager", "callback_data": "fm_dl"},
-                   {"text": "💾 D:\\ Drive Manager", "callback_data": "fm_d"}],
-                  [{"text": "📦 Backup Once (7z + GoFile)", "callback_data": "backup_now"},
-                   {"text": "📄 Send Clean Reports", "callback_data": "send_reports"}],
-                  [{"text": "🔔 Test Voice Alarm", "callback_data": "test_alarm"},
-                   {"text": "🔄 Restart Tunnels", "callback_data": "restart_tun"}]
+                  [{"text": "🔄 Refresh Panel", "callback_data": "info"},
+                   {"text": "📊 PC & Work Stats", "callback_data": "stats"}],
+                  [{"text": "📂 Downloads", "callback_data": "fm_dl"},
+                   {"text": "💾 D:\\ Drive", "callback_data": "fm_d"}],
+                  [{"text": "📦 Backup Once", "callback_data": "backup_now"},
+                   {"text": "📄 Clean Reports", "callback_data": "send_reports"}],
+                  [{"text": "🔔 Voice Alarm", "callback_data": "test_alarm"},
+                   {"text": "🔌 Reconnect TS", "callback_data": "restart_tun"}]
               ]
               if LAST_GOFILE.get("id") and LAST_GOFILE.get("token"):
-                  rows.append([{"text": "🗑️ Delete GoFile Backup Now", "callback_data": "del_gofile"}])
-              rows.append([{"text": "🛑 Safe Shutdown & Final Report", "callback_data": "stop_pc"}])
+                  rows.append([{"text": "🗑️ Delete GoFile Backup", "callback_data": "del_gofile"}])
+              rows.append([
+                  {"text": "🗑️ Delete This Msg", "callback_data": "del_self"},
+                  {"text": "🛑 Shutdown PC", "callback_data": "stop_pc"}
+              ])
               return json.dumps({"inline_keyboard": rows})
+
+          def dashboard_text():
+              sync_status()
+              rem = max(0, int(MAX_MINS - (time.time() - START_TS) / 60))
+              ts_show = LIVE_TUNNELS["ts_ip"] or "⏳ Connecting Tailscale..."
+              vnc = f"{LIVE_TUNNELS['novnc']}/vnc.html" if LIVE_TUNNELS["novnc"] else "⏳ Generating..."
+              rd = LIVE_TUNNELS["rustdesk"] or "⏳ Starting..."
+
+              return (
+                  f"🎛 *TAILSCALE 6H UNLIMITED RDP PANEL*\n"
+                  f"━━━━━━━━━━━━━━━━━━━━\n"
+                  f"🟢 *Status:* `ONLINE ({BASE_CREDS['setup_sec']}s)` | ⏳ *Left:* `{rem}m`\n"
+                  f"━━━━━━━━━━━━━━━━━━━━\n"
+                  f"🖥 *1. WINDOWS APP (Tailscale Direct IP)*\n"
+                  f"• PC Name  : `{ts_show}`\n"
+                  f"• User     : `AzizAdmin`\n"
+                  f"• Pass     : `{BASE_CREDS['pass']}`\n\n"
+                  f"🌐 *2. noVNC BROWSER (Backup)*\n"
+                  f"• URL      : {vnc}\n"
+                  f"• VNC Pass : `{BASE_CREDS['vnc_pass']}`\n\n"
+                  f"🆔 *3. RUSTDESK (Backup)*\n"
+                  f"• ID       : `{rd}`\n"
+                  f"• Pass     : `{BASE_CREDS['pass']}`\n"
+                  f"━━━━━━━━━━━━━━━━━━━━\n"
+                  f"✨ _সব বাটন এই একটি মেসেজেই আপডেট হবে — চ্যাটে কোনো জঞ্জাল জমবে না।_"
+              )
+
+          def render_screen(chat_id, msg_id, text, markup):
+              global DASH_MSG_ID
+              if msg_id:
+                  res = api("editMessageText", {
+                      "chat_id": chat_id,
+                      "message_id": msg_id,
+                      "text": text,
+                      "parse_mode": "Markdown",
+                      "disable_web_page_preview": "true",
+                      "reply_markup": markup
+                  })
+                  if res.get("ok") or "message is not modified" in str(res.get("error", "")):
+                      DASH_MSG_ID = msg_id
+                      return
+              if DASH_MSG_ID:
+                  del_msg(chat_id, DASH_MSG_ID)
+              sent = api("sendMessage", {
+                  "chat_id": chat_id,
+                  "text": text,
+                  "parse_mode": "Markdown",
+                  "disable_web_page_preview": "true",
+                  "reply_markup": markup
+              })
+              if sent.get("ok"):
+                  DASH_MSG_ID = sent["result"]["message_id"]
 
           def fmt_size(b):
               for u in ["B", "KB", "MB", "GB"]:
@@ -228,7 +309,7 @@ jobs:
                       if os.path.isdir(p):
                           for item in os.listdir(p):
                               targets.append(os.path.join(p, item))
-                  title = "📂 *C:\\Users\\*\\Downloads*"
+                  title = "📂 *DOWNLOADS MANAGER*"
               else:
                   excl = {"_actions", "_temp", "_tool", "hostedtoolcache", "System Volume Information", "$RECYCLE.BIN"}
                   if os.path.exists("D:/"):
@@ -241,31 +322,35 @@ jobs:
                                           targets.append(os.path.join(full, sub))
                               else:
                                   targets.append(full)
-                  title = "💾 *D:\\ Drive User Files*"
+                  title = "💾 *D:\\ DRIVE MANAGER*"
 
               if not targets:
-                  return f"{title}\n\n_(ফোল্ডার একদম খালি — কোনো ফাইল নেই)_", main_menu()
+                  kb = json.dumps({"inline_keyboard": [[
+                      {"text": "🔙 Back", "callback_data": "info"},
+                      {"text": "🗑️ Delete Msg", "callback_data": "del_self"}
+                  ]]})
+                  return f"{title}\n━━━━━━━━━━━━━━━━━━━━\n_(ফোল্ডার একদম খালি — কোনো ফাইল নেই)_", kb
 
-              lines = [f"{title} (মোট {len(targets)}টি আইটেম):\n"]
+              lines = [f"{title} (`{len(targets)}` items)\n━━━━━━━━━━━━━━━━━━━━"]
               kb = []
-              for idx, path in enumerate(targets[:12], 1):
+              for idx, path in enumerate(targets[:10], 1):
                   name = os.path.basename(path)
                   is_dir = os.path.isdir(path)
-                  if is_dir:
-                      sz = sum(os.path.getsize(os.path.join(r, f)) for r, _, fs in os.walk(path) for f in fs)
-                  else:
-                      sz = os.path.getsize(path)
+                  sz = sum(os.path.getsize(os.path.join(r, f)) for r, _, fs in os.walk(path) for f in fs) if is_dir else os.path.getsize(path)
                   icon = "📁" if is_dir else "📄"
                   lines.append(f"`{idx}.` {icon} `{name}` — *{fmt_size(sz)}*")
                   FILE_CACHE[str(idx)] = path
                   row = [
-                      {"text": f"☁️ GoFile #{idx}", "callback_data": f"up_{idx}"},
+                      {"text": f"☁️ Up #{idx}", "callback_data": f"up_{idx}"},
                       {"text": f"🗑 Del #{idx}", "callback_data": f"rm_{idx}"}
                   ]
                   if not is_dir and sz < 48 * 1024 * 1024:
                       row.insert(0, {"text": f"⬇️ TG #{idx}", "callback_data": f"tg_{idx}"})
                   kb.append(row)
-              kb.append([{"text": "🔙 Back to Control Panel", "callback_data": "menu"}])
+              kb.append([
+                  {"text": "🔙 Back to Panel", "callback_data": "info"},
+                  {"text": "🗑️ Delete Msg", "callback_data": "del_self"}
+              ])
               return "\n".join(lines), json.dumps({"inline_keyboard": kb})
 
           def upload_gofile_once(path):
@@ -283,7 +368,7 @@ jobs:
                   if link:
                       LAST_GOFILE = {"link": link, "id": fid, "token": tok, "time": datetime.now().strftime("%I:%M %p")}
                       log_ev(f"Uploaded backup to GoFile: {link}")
-                  return link or f"Upload Error: {raw[:120]}"
+                  return link or f"Upload Error: {raw[:100]}"
               except Exception as e:
                   return f"Upload Failed: {e}"
 
@@ -292,7 +377,7 @@ jobs:
               fid = LAST_GOFILE.get("id")
               tok = LAST_GOFILE.get("token")
               if not fid or not tok:
-                  return "⚠️ ডিলিট করার মতো কোনো অ্যাক্টিভ GoFile ব্যাকআপ টোকেন পাওয়া যায়নি।"
+                  return "⚠️ ডিলিট করার মতো কোনো অ্যাক্টিভ GoFile ব্যাকআপ টোকেন নেই।"
               try:
                   payload = json.dumps({"contentsId": fid}).encode()
                   req = urllib.request.Request("https://api.gofile.io/contents", data=payload, method="DELETE")
@@ -322,10 +407,11 @@ jobs:
               subprocess.Popen(["powershell", "-NoProfile", "-Command", ps_cmd])
 
           def generate_clean_reports(status_note="Running"):
-              c = get_live_creds()
+              sync_status()
               now_str = datetime.now().strftime("%Y-%m-%d %I:%M:%S %p")
               up_mins = int((time.time() - START_TS) / 60)
               rem_mins = max(0, MAX_MINS - up_mins)
+              vnc_full = f"{LIVE_TUNNELS['novnc']}/vnc.html" if LIVE_TUNNELS["novnc"] else "N/A"
 
               r1 = (
                   "============================================================\n"
@@ -336,12 +422,12 @@ jobs:
                   f"Report Time      : {now_str}\n"
                   f"Total Uptime     : {up_mins} Minutes (Remaining: {rem_mins} Mins)\n"
                   "------------------------------------------------------------\n"
-                  "REMOTE CONNECTION DETAILS:\n"
-                  f"  Windows App    : {c['bore']}\n"
+                  "REMOTE CONNECTION DETAILS (TAILSCALE 6H UNLIMITED):\n"
+                  f"  Tailscale IP   : {LIVE_TUNNELS['ts_ip']}\n"
                   "  Username       : AzizAdmin\n"
-                  f"  RDP Password   : {c['pass']}\n"
-                  f"  noVNC Browser  : {c['novnc']}\n"
-                  f"  RustDesk ID    : {c['rustdesk']}\n"
+                  f"  RDP Password   : {BASE_CREDS['pass']}\n"
+                  f"  noVNC Browser  : {vnc_full}\n"
+                  f"  RustDesk ID    : {LIVE_TUNNELS['rustdesk']}\n"
                   "------------------------------------------------------------\n"
                   "ACTIVITY LOG TIMELINE:\n"
                   + "\n".join(f"  {ev}" for ev in SESSION_EVENTS) +
@@ -380,17 +466,13 @@ jobs:
                   fp2.write(r2)
               return f1, f2
 
-          def run_backup_once(chat_id, reason="Auto 5-Hour Backup"):
+          def run_backup_once(chat_id, msg_id=None, reason="Auto 5-Hour Backup"):
               global BACKUP_DONE
               if reason.startswith("Auto") and BACKUP_DONE:
                   return
               BACKUP_DONE = True
               log_ev(f"Started {reason}.")
-              api("sendMessage", {
-                  "chat_id": chat_id,
-                  "text": f"📦 *{reason} শুরু হইছে...*\n`Downloads` ও `D:\\` এর সব ফাইল প্যাক কইরা একবারই GoFile-এ আপলোড হইতেছে (পাসওয়ার্ড ফাইলে লেখা থাকবে না)...",
-                  "parse_mode": "Markdown"
-              })
+              render_screen(chat_id, msg_id, f"📦 *{reason} চলতাছে...*\n━━━━━━━━━━━━━━━━━━━━\n`Downloads` ও `D:\\` এর সব ফাইল প্যাক কইরা একবারই GoFile-এ আপলোড হইতেছে...", main_menu())
 
               stage = "C:/rdp/stage"
               if os.path.exists(stage):
@@ -433,12 +515,7 @@ jobs:
 
               if count == 0:
                   log_ev("Backup skipped: No user files found.")
-                  api("sendMessage", {
-                      "chat_id": chat_id,
-                      "text": "ℹ️ `Downloads` বা `D:\\` ড্রাইভে নতুন কোনো ফাইল পাওয়া যায়নি, তাই ফাঁকা আপলোড করা হয়নি।",
-                      "parse_mode": "Markdown",
-                      "reply_markup": main_menu()
-                  })
+                  render_screen(chat_id, msg_id, "ℹ️ *কোনো ফাইল পাওয়া যায়নি*\n━━━━━━━━━━━━━━━━━━━━\n`Downloads` বা `D:\\` ড্রাইভে নতুন কোনো ফাইল নেই, তাই ফাঁকা আপলোড করা হয়নি।", main_menu())
                   return
 
               ts = datetime.now().strftime("%Y%m%d_%H%M")
@@ -447,92 +524,86 @@ jobs:
               link = upload_gofile_once(zip_path)
               f1, f2 = generate_clean_reports(f"{reason} Completed")
 
-              api("sendMessage", {
-                  "chat_id": chat_id,
-                  "text": f"✅ *{reason} সম্পন্ন!*\n\n📦 মোট আইটেম: `{count}`\n🔗 *GoFile Link:* {link}\n🗑 নিচের বাটনে চাপ দিলে যেকোনো সময় ডিলিট করতে পারবি (আর এমনিতেও কয়েক দিন পর অটো এক্সপায়ার হবে)।",
-                  "parse_mode": "Markdown",
-                  "reply_markup": main_menu()
-              })
+              render_screen(
+                  chat_id, msg_id,
+                  f"✅ *{reason} সম্পন্ন!*\n━━━━━━━━━━━━━━━━━━━━\n📦 মোট আইটেম: `{count}`\n🔗 *GoFile Link:* {link}\n🗑 নিচের *Delete GoFile Backup* বাটনে চাপ দিলে যেকোনো সময় ডিলিট করতে পারবি।",
+                  main_menu()
+              )
               api("sendDocument", {"chat_id": chat_id, "caption": "📄 ১. সেশন টাইমলাইন রিপোর্ট"}, file_path=f1)
               api("sendDocument", {"chat_id": chat_id, "caption": "📄 ২. ব্যাকআপ ও ডিলিট কন্ট্রোল ফাইল"}, file_path=f2)
 
-          def creds_text(c):
-              rem = max(0, int(MAX_MINS - (time.time() - START_TS) / 60))
-              rd_show = c["rustdesk"] if c.get("rustdesk") else "Loading... Click Info"
-              return (
-                  f"🎉 *[৪/৪] PRO 3-IN-1 WINDOWS RDP READY!* (`{c['setup_sec']}s`)\n"
-                  f"⏳ বাকি সময়: *{rem} মিনিট* (৩০ মিনিট আগে ভয়েস অ্যালার্ম বাজবে)\n\n"
-                  f"🖥 *1. WINDOWS APP (Unlimited TCP):*\n"
-                  f"• PC Name: `{c['bore']}`\n"
-                  f"• User: `AzizAdmin`\n"
-                  f"• Pass: `{c['pass']}`\n\n"
-                  f"🌐 *2. noVNC BROWSER:*\n"
-                  f"• URL: {c['novnc']}\n"
-                  f"• VNC Pass: `{c['vnc_pass']}`\n\n"
-                  f"🆔 *3. RUSTDESK:*\n"
-                  f"• ID: `{rd_show}`\n"
-                  f"• Pass: `{c['pass']}`"
-              )
+          # Wait 5s for backup URLs, delete boot ping, and render clean Single-Screen Dashboard
+          for _ in range(5):
+              time.sleep(1)
+              sync_status()
+              if LIVE_TUNNELS["novnc"] and LIVE_TUNNELS["rustdesk"]:
+                  break
 
-          init_c = get_live_creds()
-          f1_init, _ = generate_clean_reports("Active & Ready")
           if TOKEN and ADMIN_ID:
-              api("sendMessage", {"chat_id": ADMIN_ID, "text": creds_text(init_c), "parse_mode": "Markdown", "reply_markup": main_menu()})
-              api("sendDocument", {"chat_id": ADMIN_ID, "caption": "📄 RDP সেশন ও কানেকশন রিপোর্ট"}, file_path=f1_init)
+              if os.path.exists("C:/rdp/boot_msg.id"):
+                  old_id = open("C:/rdp/boot_msg.id").read().strip()
+                  del_msg(ADMIN_ID, old_id)
+              render_screen(ADMIN_ID, None, dashboard_text(), main_menu())
 
+          last_snapshot = dict(LIVE_TUNNELS)
+          last_sync_check = time.time()
           offset = 0
+
           while (time.time() - START_TS) / 60 < MAX_MINS:
               elapsed_m = int((time.time() - START_TS) / 60)
               rem_m = max(0, MAX_MINS - elapsed_m)
 
+              if time.time() - last_sync_check >= 3:
+                  last_sync_check = time.time()
+                  sync_status()
+                  if LIVE_TUNNELS != last_snapshot:
+                      last_snapshot = dict(LIVE_TUNNELS)
+                      if ADMIN_ID and DASH_MSG_ID:
+                          render_screen(ADMIN_ID, DASH_MSG_ID, dashboard_text(), main_menu())
+
               if not BACKUP_DONE and elapsed_m >= BACKUP_MIN and ADMIN_ID:
-                  run_backup_once(ADMIN_ID, "Auto 5-Hour Backup (1h Before Shutdown)")
+                  run_backup_once(ADMIN_ID, DASH_MSG_ID, "Auto 5-Hour Backup (1h Left)")
 
               if elapsed_m >= ALARM_MIN and (elapsed_m - LAST_ALARM_MIN) >= 5:
                   LAST_ALARM_MIN = elapsed_m
                   trigger_loud_alarm(rem_m)
                   if ADMIN_ID:
-                      api("sendMessage", {
-                          "chat_id": ADMIN_ID,
-                          "text": f"🚨 *জরুরি অ্যালার্ম! আর মাত্র {rem_m} মিনিট বাকি!*\nপিসিতে ভয়েস অ্যালার্ম বাজানো হইছে—দ্রুত কাজ গুছিয়ে নাও!",
-                          "parse_mode": "Markdown",
-                          "reply_markup": main_menu()
-                      })
+                      render_screen(ADMIN_ID, DASH_MSG_ID, f"🚨 *জরুরি অ্যালার্ম! আর মাত্র {rem_m} মিনিট বাকি!*\n━━━━━━━━━━━━━━━━━━━━\nপিসিতে ফুল ভলিউমে ভয়েস অ্যালার্ম বাজানো হইছে—দ্রুত কাজ গুছিয়ে নাও!", main_menu())
 
               if not TOKEN:
                   time.sleep(5)
                   continue
 
-              res = api("getUpdates", {"offset": offset, "timeout": 15})
+              res = api("getUpdates", {"offset": offset, "timeout": 10})
               for u in res.get("result", []):
                   offset = u["update_id"] + 1
                   if "message" in u:
                       cid = str(u["message"]["chat"]["id"])
+                      mid_user = u["message"]["message_id"]
                       if ADMIN_ID and cid != ADMIN_ID:
                           continue
                       if not ADMIN_ID:
                           ADMIN_ID = cid
                       txt = u["message"].get("text", "")
                       if txt.startswith("/start") or txt.startswith("/menu"):
-                          api("sendMessage", {
-                              "chat_id": cid,
-                              "text": "🎛 *PRO WINDOWS RDP CONTROL CENTER*\nযেকোনো বাটনে চাপ দিয়ে লাইভ ইনফো, ফাইল ম্যানেজার বা ব্যাকআপ কন্ট্রোল করো:",
-                              "parse_mode": "Markdown",
-                              "reply_markup": main_menu()
-                          })
+                          del_msg(cid, mid_user)
+                          render_screen(cid, None, dashboard_text(), main_menu())
 
                   elif "callback_query" in u:
                       cq = u["callback_query"]
                       cid = str(cq["message"]["chat"]["id"])
+                      mid = cq["message"]["message_id"]
                       if ADMIN_ID and cid != ADMIN_ID:
                           continue
                       data = cq["data"]
                       api("answerCallbackQuery", {"callback_query_id": cq["id"]})
 
-                      if data == "menu":
-                          api("sendMessage", {"chat_id": cid, "text": "🎛 *PRO WINDOWS RDP CONTROL CENTER*", "parse_mode": "Markdown", "reply_markup": main_menu()})
+                      if data == "del_self":
+                          del_msg(cid, mid)
+                          if DASH_MSG_ID == mid:
+                              DASH_MSG_ID = None
                       elif data == "info":
-                          api("sendMessage", {"chat_id": cid, "text": creds_text(get_live_creds()), "parse_mode": "Markdown", "reply_markup": main_menu()})
+                          render_screen(cid, mid, dashboard_text(), main_menu())
                       elif data == "stats":
                           c_free = shutil.disk_usage("C:/").free / (1024**3)
                           d_free = shutil.disk_usage("D:/").free / (1024**3) if os.path.exists("D:/") else 0
@@ -541,19 +612,20 @@ jobs:
                           top_apps = sorted(list({p.split(",")[0].strip('"') for p in procs if p.strip() and not p.lower().startswith(sys_p)}))[:8]
                           apps_str = ", ".join(top_apps)
                           st = (
-                              f"📊 *PC LIVE SYSTEM & WORK STATS*\n\n"
+                              f"📊 *PC LIVE SYSTEM & WORK STATS*\n"
+                              f"━━━━━━━━━━━━━━━━━━━━\n"
                               f"⏱ চলেছে: `{elapsed_m} মিনিট` | বাকি: `{rem_m} মিনিট`\n"
                               f"💽 C: Free: `{c_free:.1f} GB` | D: Free: `{d_free:.1f} GB`\n"
-                              f"⚡ Bot Priority: `HIGH (Unstoppable)`\n"
-                              f"🖥 Active Apps: `{apps_str}`"
+                              f"⚡ Priority: `HIGH` | `Tailscale 6h Unlimited`\n"
+                              f"🖥 Active Apps:\n`{apps_str}`"
                           )
-                          api("sendMessage", {"chat_id": cid, "text": st, "parse_mode": "Markdown", "reply_markup": main_menu()})
+                          render_screen(cid, mid, st, main_menu())
                       elif data == "fm_dl":
                           t, m = list_folder("dl")
-                          api("sendMessage", {"chat_id": cid, "text": t, "parse_mode": "Markdown", "reply_markup": m})
+                          render_screen(cid, mid, t, m)
                       elif data == "fm_d":
                           t, m = list_folder("d")
-                          api("sendMessage", {"chat_id": cid, "text": t, "parse_mode": "Markdown", "reply_markup": m})
+                          render_screen(cid, mid, t, m)
                       elif data.startswith("tg_"):
                           p = FILE_CACHE.get(data.split("_")[1])
                           if p and os.path.isfile(p):
@@ -561,13 +633,13 @@ jobs:
                       elif data.startswith("up_"):
                           p = FILE_CACHE.get(data.split("_")[1])
                           if p and os.path.exists(p):
-                              api("sendMessage", {"chat_id": cid, "text": f"☁️ `{os.path.basename(p)}` GoFile-এ আপলোড হইতেছে...", "parse_mode": "Markdown"})
+                              render_screen(cid, mid, f"☁️ `{os.path.basename(p)}` GoFile-এ আপলোড হইতেছে...", main_menu())
                               target = p
                               if os.path.isdir(p):
                                   target = f"C:/rdp/{os.path.basename(p)}.7z"
                                   subprocess.run(["C:/Program Files/7-Zip/7z.exe", "a", "-t7z", "-mx=0", "-pAziz@2006", "-mhe=on", target, f"{p}/*"], check=False)
                               lnk = upload_gofile_once(target)
-                              api("sendMessage", {"chat_id": cid, "text": f"✅ *আপলোড সম্পন্ন!*\n🔗 লিংক: {lnk}", "parse_mode": "Markdown", "reply_markup": main_menu()})
+                              render_screen(cid, mid, f"✅ *আপলোড সম্পন্ন!*\n━━━━━━━━━━━━━━━━━━━━\n🔗 লিংক: {lnk}", main_menu())
                       elif data.startswith("rm_"):
                           p = FILE_CACHE.get(data.split("_")[1])
                           if p and os.path.exists(p):
@@ -576,28 +648,27 @@ jobs:
                               else:
                                   os.remove(p)
                               log_ev(f"Deleted local file: {os.path.basename(p)}")
-                              api("sendMessage", {"chat_id": cid, "text": f"🗑 `{os.path.basename(p)}` পিসি থেকে ডিলিট করা হইছে!", "parse_mode": "Markdown", "reply_markup": main_menu()})
+                              render_screen(cid, mid, f"🗑 `{os.path.basename(p)}` পিসি থেকে ডিলিট করা হইছে!", main_menu())
                       elif data == "backup_now":
-                          run_backup_once(cid, "Manual One-Time Backup")
+                          run_backup_once(cid, mid, "Manual One-Time Backup")
                       elif data == "del_gofile":
                           res_msg = delete_gofile_backup()
-                          api("sendMessage", {"chat_id": cid, "text": res_msg, "parse_mode": "Markdown", "reply_markup": main_menu()})
+                          render_screen(cid, mid, res_msg, main_menu())
                       elif data == "send_reports":
                           f1, f2 = generate_clean_reports("Live Snapshot Report")
                           api("sendDocument", {"chat_id": cid, "caption": "📄 ১. সেশন টাইমলাইন রিপোর্ট"}, file_path=f1)
                           api("sendDocument", {"chat_id": cid, "caption": "📄 ২. ব্যাকআপ ও ডিলিট কন্ট্রোল ফাইল"}, file_path=f2)
                       elif data == "test_alarm":
                           trigger_loud_alarm(rem_m)
-                          api("sendMessage", {"chat_id": cid, "text": "🔔 পিসিতে ফুল ভলিউমে ভয়েস ও পপআপ অ্যালার্ম টেস্ট করা হইছে!", "reply_markup": main_menu()})
+                          render_screen(cid, mid, "🔔 *ভয়েস অ্যালার্ম বাজানো হইছে!*\n━━━━━━━━━━━━━━━━━━━━\nপিসিতে ১০০% ভলিউমে ভয়েস এবং স্ক্রিনে ওয়ার্নিং পপআপ পাঠানো হইছে।", main_menu())
                       elif data == "restart_tun":
-                          subprocess.run(["taskkill", "/F", "/IM", "bore.exe"], check=False)
-                          time.sleep(3)
-                          log_ev("Restarted bore.pub tunnel.")
-                          api("sendMessage", {"chat_id": cid, "text": "🔄 টানেল রিস্টার্ট হইছে! নতুন পোর্ট দেখতে *🔑 RDP & Tunnels Info* চাপ দাও।", "parse_mode": "Markdown", "reply_markup": main_menu()})
+                          subprocess.run([r"C:\Program Files\Tailscale\tailscale.exe", "up"], check=False)
+                          log_ev("Refreshed Tailscale connection.")
+                          render_screen(cid, mid, dashboard_text(), main_menu())
                       elif data == "stop_pc":
                           log_ev("Manual Safe Shutdown triggered by user.")
                           f1, f2 = generate_clean_reports("Gracefully Closed by User")
-                          api("sendMessage", {"chat_id": cid, "text": "🛑 পিসি নিরাপদে বন্ধ করা হচ্ছে। নিচে ফাইনাল রিপোর্ট ফাইলগুলো দিয়ে দেওয়া হইলো:"})
+                          render_screen(cid, mid, "🛑 *পিসি নিরাপদে বন্ধ করা হইছে!*\nনিচে ফাইনাল রিপোর্ট ফাইলগুলো দিয়ে দেওয়া হইলো:", json.dumps({"inline_keyboard": [[{"text": "🗑️ Delete This Msg", "callback_data": "del_self"}]]}))
                           api("sendDocument", {"chat_id": cid, "caption": "📄 ১. ফাইনাল সেশন টাইমলাইন রিপোর্ট"}, file_path=f1)
                           api("sendDocument", {"chat_id": cid, "caption": "📄 ২. ব্যাকআপ ও ডিলিট কন্ট্রোল ফাইল"}, file_path=f2)
                           sys.exit(0)
@@ -605,6 +676,6 @@ jobs:
           log_ev("355-Minute Limit Reached. Auto-Shutting Down Safely.")
           f1_end, f2_end = generate_clean_reports("Completed Full 355-Min Session")
           if TOKEN and ADMIN_ID:
-              api("sendMessage", {"chat_id": ADMIN_ID, "text": "⏰ *৩৫৫ মিনিট পূর্ণ হইছে!* অ্যাকাউন্ট সেফটির জন্য পিসি অটো বন্ধ করা হইলো। নিচে সব ফাইনাল রিপোর্ট ফাইল দেওয়া হইলো:"})
+              render_screen(ADMIN_ID, DASH_MSG_ID, "⏰ *৩৫৫ মিনিট পূর্ণ হইছে!*\nঅ্যাকাউন্ট সেফটির জন্য পিসি অটো বন্ধ করা হইলো। নিচে সব ফাইনাল রিপোর্ট ফাইল দেওয়া হইলো:", json.dumps({"inline_keyboard": [[{"text": "🗑️ Delete This Msg", "callback_data": "del_self"}]]}))
               api("sendDocument", {"chat_id": ADMIN_ID, "caption": "📄 ১. ফাইনাল সেশন টাইমলাইন রিপোর্ট"}, file_path=f1_end)
               api("sendDocument", {"chat_id": ADMIN_ID, "caption": "📄 ২. ব্যাকআপ ও ডিলিট কন্ট্রোল ফাইল"}, file_path=f2_end)
