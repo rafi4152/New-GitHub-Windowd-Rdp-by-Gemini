@@ -22,9 +22,19 @@ jobs:
           $rawKey = "Tskey-auth-krbpZYGTXT11CNTRL-HkQtbjERC9ToKketqDmr9TDUArggGNye"
           $tsKey = $rawKey -replace '^Tskey-', 'tskey-'
 
-          if ($env:TG_BOT_TOKEN -and $env:TG_CHAT_ID) {
+          # Resolve Chat ID automatically if secret is empty
+          $chatId = "$env:TG_CHAT_ID".Trim()
+          if (-not $chatId -and $env:TG_BOT_TOKEN) {
+            try {
+              $upd = Invoke-RestMethod -Uri "https://api.telegram.org/bot$($env:TG_BOT_TOKEN)/getUpdates" -TimeoutSec 10
+              $chatId = ($upd.result | ForEach-Object { if ($_.message.chat.id) { $_.message.chat.id } } | Select-Object -Last 1)
+            } catch {}
+          }
+          if ($chatId) { $chatId | Out-File "C:\rdp\chat.id" -Encoding ASCII }
+
+          if ($env:TG_BOT_TOKEN -and $chatId) {
             $enc = [uri]::EscapeDataString("⚡ [1/3] Windows সার্ভার বুট ও হাই-স্পিড অপ্টিমাইজেশন চলতাছে...")
-            $resp = curl.exe -s "https://api.telegram.org/bot$($env:TG_BOT_TOKEN)/sendMessage?chat_id=$($env:TG_CHAT_ID)&text=$enc" | ConvertFrom-Json
+            $resp = curl.exe -s "https://api.telegram.org/bot$($env:TG_BOT_TOKEN)/sendMessage?chat_id=$chatId&text=$enc" | ConvertFrom-Json
             if ($resp.ok) { $resp.result.message_id | Out-File "C:\rdp\boot_msg.id" -Encoding ASCII }
           }
 
@@ -57,15 +67,15 @@ jobs:
           netsh advfirewall firewall add rule name="VNC-6080" dir=in action=allow protocol=TCP localport=6080 | Out-Null
           Restart-Service -Name TermService -Force
 
-          if ($env:TG_BOT_TOKEN -and $env:TG_CHAT_ID -and (Test-Path "C:\rdp\boot_msg.id")) {
+          if ($env:TG_BOT_TOKEN -and $chatId -and (Test-Path "C:\rdp\boot_msg.id")) {
             $mid = (Get-Content "C:\rdp\boot_msg.id").Trim()
             $enc2 = [uri]::EscapeDataString("⚙️ [2/3] Tailscale VPN + noVNC + RustDesk ইনস্টল ও অটো-কানেক্ট হইতেছে...")
-            curl.exe -s "https://api.telegram.org/bot$($env:TG_BOT_TOKEN)/editMessageText?chat_id=$($env:TG_CHAT_ID)&message_id=$mid&text=$enc2" | Out-Null
+            curl.exe -s "https://api.telegram.org/bot$($env:TG_BOT_TOKEN)/editMessageText?chat_id=$chatId&message_id=$mid&text=$enc2" | Out-Null
           }
 
-          # Parallel Fast Downloads
+          # Parallel Fast Downloads (Verified Working URLs)
           $jobs = @(
-            Start-Job { curl.exe -sL "https://pkgs.tailscale.com/stable/tailscale-setup-latest-amd64.msi" -o "C:\rdp\tailscale.msi" },
+            Start-Job { curl.exe -sL "https://pkgs.tailscale.com/stable/tailscale-setup-1.82.0-amd64.msi" -o "C:\rdp\tailscale.msi" },
             Start-Job { curl.exe -sL "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe" -o "C:\rdp\cloudflared.exe" },
             Start-Job { curl.exe -sL "https://www.tightvnc.com/download/2.8.85/tightvnc-2.8.85-gpl-setup-64bit.msi" -o "C:\rdp\tvnc.msi" },
             Start-Job { curl.exe -sL "https://github.com/novnc/noVNC/archive/refs/tags/v1.5.0.zip" -o "C:\rdp\novnc.zip" },
@@ -74,22 +84,29 @@ jobs:
           $jobs | Wait-Job | Remove-Job
 
           # Silent Install Tailscale & TightVNC
-          Start-Process msiexec.exe -ArgumentList "/i C:\rdp\tailscale.msi /quiet /norestart" -Wait
-          Start-Process msiexec.exe -ArgumentList "/i C:\rdp\tvnc.msi /quiet /norestart ADDLOCAL=Server SERVER_REGISTER_AS_SERVICE=1 SERVER_ADD_FIREWALL_EXCEPTION=1 SET_RUNCONTROLINTERFACE=0 SET_USEVNCAUTHENTICATION=1 VALUE_OF_USEVNCAUTHENTICATION=1 SET_PASSWORD=1 VALUE_OF_PASSWORD=$($pass.Substring(0,8))" -Wait
-          Expand-Archive "C:\rdp\novnc.zip" -DestinationPath "C:\rdp" -Force
+          if (Test-Path "C:\rdp\tailscale.msi") {
+            Start-Process msiexec.exe -ArgumentList "/i C:\rdp\tailscale.msi /quiet /norestart" -Wait
+          }
+          if (Test-Path "C:\rdp\tvnc.msi") {
+            Start-Process msiexec.exe -ArgumentList "/i C:\rdp\tvnc.msi /quiet /norestart ADDLOCAL=Server SERVER_REGISTER_AS_SERVICE=1 SERVER_ADD_FIREWALL_EXCEPTION=1 SET_RUNCONTROLINTERFACE=0 SET_USEVNCAUTHENTICATION=1 VALUE_OF_USEVNCAUTHENTICATION=1 SET_PASSWORD=1 VALUE_OF_PASSWORD=$($pass.Substring(0,8))" -Wait
+          }
+          if (Test-Path "C:\rdp\novnc.zip") {
+            Expand-Archive "C:\rdp\novnc.zip" -DestinationPath "C:\rdp" -Force
+          }
           python -m pip install -q --no-deps websockify
 
           # Connect Tailscale Automatically with Embedded Auth Key
           $tsExe = "$env:ProgramFiles\Tailscale\tailscale.exe"
-          & $tsExe up --authkey="$tsKey" --hostname="aziz-rdp-$env:GITHUB_RUN_ID" --unattended
-
           $tsIP = ""
-          for ($i = 0; $i -lt 15; $i++) {
-            Start-Sleep -Seconds 1
-            $ipOut = (& $tsExe ip -4 | Out-String).Trim()
-            if ($ipOut -match '^100\.[0-9]+\.[0-9]+\.[0-9]+$') {
-              $tsIP = $ipOut
-              break
+          if (Test-Path $tsExe) {
+            & $tsExe up --authkey="$tsKey" --hostname="aziz-rdp-$env:GITHUB_RUN_ID" --unattended
+            for ($i = 0; $i -lt 15; $i++) {
+              Start-Sleep -Seconds 1
+              $ipOut = (& $tsExe ip -4 | Out-String).Trim()
+              if ($ipOut -match '^100\.[0-9]+\.[0-9]+\.[0-9]+$') {
+                $tsIP = $ipOut
+                break
+              }
             }
           }
 
@@ -99,6 +116,7 @@ jobs:
             vnc_pass = $pass.Substring(0,8)
             ts_ip = $tsIP
             setup_sec = $elapsed
+            chat_id = $chatId
           } | ConvertTo-Json
           $creds | Out-File -FilePath "C:\rdp\creds.json" -Encoding UTF8
 
@@ -116,8 +134,11 @@ jobs:
           except Exception:
               pass
 
+          with open("C:/rdp/creds.json", encoding="utf-8-sig") as f:
+              BASE_CREDS = json.load(f)
+
           TOKEN = os.environ.get("TG_BOT_TOKEN", "").strip()
-          ADMIN_ID = str(os.environ.get("TG_CHAT_ID", "")).strip()
+          ADMIN_ID = str(os.environ.get("TG_CHAT_ID", "") or BASE_CREDS.get("chat_id", "")).strip()
           START_TS = time.time()
           START_DT = datetime.now().strftime("%Y-%m-%d %I:%M:%S %p")
           MAX_MINS = 355
@@ -128,10 +149,7 @@ jobs:
           FILE_CACHE = {}
           LAST_GOFILE = {}
           DASH_MSG_ID = None
-          SESSION_EVENTS = [f"[{START_DT}] RDP Booted & Tailscale Direct Tunnel Active."]
-
-          with open("C:/rdp/creds.json", encoding="utf-8-sig") as f:
-              BASE_CREDS = json.load(f)
+          SESSION_EVENTS = [f"[{START_DT}] RDP Booted & Single-Screen Control Center Active."]
 
           LIVE_TUNNELS = {
               "ts_ip": BASE_CREDS.get("ts_ip", ""),
@@ -187,25 +205,37 @@ jobs:
                   pass
 
           def start_backup_services():
-              subprocess.Popen(["python", "-m", "websockify", "--web", "C:/rdp/noVNC-1.5.0", "6080", "localhost:5900"], creationflags=0x08000000)
-              cf_proc = subprocess.Popen(
-                  ["C:/rdp/cloudflared.exe", "tunnel", "--url", "http://localhost:6080"],
-                  stdout=subprocess.PIPE, stderr=subprocess.STDOUT, creationflags=0x08000000
-              )
-              threading.Thread(target=stream_reader, args=(cf_proc, "novnc", r"(https://[a-zA-Z0-9-]+\.trycloudflare\.com)"), daemon=True).start()
-              subprocess.Popen(["C:/rdp/rustdesk.exe", "--password", BASE_CREDS["pass"]], creationflags=0x08000000)
+              try:
+                  if os.path.isdir("C:/rdp/noVNC-1.5.0"):
+                      subprocess.Popen([sys.executable, "-m", "websockify", "--web", "C:/rdp/noVNC-1.5.0", "6080", "localhost:5900"], creationflags=0x08000000)
+              except Exception:
+                  pass
+              try:
+                  if os.path.isfile("C:/rdp/cloudflared.exe"):
+                      cf_proc = subprocess.Popen(
+                          ["C:/rdp/cloudflared.exe", "tunnel", "--url", "http://localhost:6080"],
+                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, creationflags=0x08000000
+                      )
+                      threading.Thread(target=stream_reader, args=(cf_proc, "novnc", r"(https://[a-zA-Z0-9-]+\.trycloudflare\.com)"), daemon=True).start()
+              except Exception:
+                  pass
+              try:
+                  if os.path.isfile("C:/rdp/rustdesk.exe"):
+                      subprocess.Popen(["C:/rdp/rustdesk.exe", "--password", BASE_CREDS["pass"]], creationflags=0x08000000)
+              except Exception:
+                  pass
 
           start_backup_services()
 
           def sync_status():
-              if not LIVE_TUNNELS["ts_ip"]:
+              if not LIVE_TUNNELS["ts_ip"] and os.path.isfile(r"C:\Program Files\Tailscale\tailscale.exe"):
                   try:
                       out = subprocess.check_output([r"C:\Program Files\Tailscale\tailscale.exe", "ip", "-4"], timeout=3).decode().strip()
                       if out.startswith("100."):
                           LIVE_TUNNELS["ts_ip"] = out
                   except Exception:
                       pass
-              if not LIVE_TUNNELS["rustdesk"]:
+              if not LIVE_TUNNELS["rustdesk"] and os.path.isfile("C:/rdp/rustdesk.exe"):
                   try:
                       out = subprocess.check_output(["C:/rdp/rustdesk.exe", "--get-id"], timeout=3).decode().strip()
                       if out and out.isdigit():
@@ -532,7 +562,6 @@ jobs:
               api("sendDocument", {"chat_id": chat_id, "caption": "📄 ১. সেশন টাইমলাইন রিপোর্ট"}, file_path=f1)
               api("sendDocument", {"chat_id": chat_id, "caption": "📄 ২. ব্যাকআপ ও ডিলিট কন্ট্রোল ফাইল"}, file_path=f2)
 
-          # Wait 5s for backup URLs, delete boot ping, and render clean Single-Screen Dashboard
           for _ in range(5):
               time.sleep(1)
               sync_status()
@@ -662,7 +691,8 @@ jobs:
                           trigger_loud_alarm(rem_m)
                           render_screen(cid, mid, "🔔 *ভয়েস অ্যালার্ম বাজানো হইছে!*\n━━━━━━━━━━━━━━━━━━━━\nপিসিতে ১০০% ভলিউমে ভয়েস এবং স্ক্রিনে ওয়ার্নিং পপআপ পাঠানো হইছে।", main_menu())
                       elif data == "restart_tun":
-                          subprocess.run([r"C:\Program Files\Tailscale\tailscale.exe", "up"], check=False)
+                          if os.path.isfile(r"C:\Program Files\Tailscale\tailscale.exe"):
+                              subprocess.run([r"C:\Program Files\Tailscale\tailscale.exe", "up"], check=False)
                           log_ev("Refreshed Tailscale connection.")
                           render_screen(cid, mid, dashboard_text(), main_menu())
                       elif data == "stop_pc":
